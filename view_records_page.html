@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <title>成績檢閱 (View Records)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+    .hide-scrollbar::-webkit-scrollbar { display: none; }
+    
+    .stat-table { width: 100%; border-collapse: collapse; font-size: 14px; background: white; text-align: center; table-layout: auto;}
+    .stat-table th, .stat-table td { border: 1px solid #e2e8f0; padding: 8px 4px; }
+    .stat-table th { background-color: #f1f5f9; color: #334155; font-weight: 800; font-size: 13px; text-transform: uppercase; }
+    .stat-table .bg-self { background-color: #f5f3ff; color: #6d28d9; font-weight: 900; font-size: 15px;}
+    
+    .text-modified { color: #b45309; font-weight: 800; }
+    .flagged-num { background-color: #dc2626 !important; color: white !important; font-weight: 900 !important; font-size: 16px; }
+    .selected-judge-column { background-color: #ede9fe !important; color: #6d28d9 !important; font-weight: 900 !important; }
+  </style>
+</head>
+<body class="p-6 h-screen flex flex-col box-border">
+
+  <div class="flex flex-wrap items-center justify-center gap-4 mb-6 shrink-0">
+    <h1 class="text-3xl font-bold text-center text-blue-800 flex items-center justify-center gap-3">
+        <span class="text-4xl">📄</span> Read-Only View (Detailed J1-Jn)
+    </h1>
+    <div id="judge-comparison-badge" class="hidden bg-purple-50 border border-purple-200 rounded-lg px-3 py-2 text-sm font-black text-purple-800">
+      Judge 比對：<span id="judge-seat-label">J1</span>
+    </div>
+  </div>
+
+  <!-- 瘦身：移除 grid 佈局，直接滿版滿寬 -->
+  <div class="flex-1 overflow-hidden w-full relative">
+    <div id="right-content-container" class="w-full hide-scrollbar overflow-y-auto h-full pr-2">
+      <div id="skater-info-banner" class="bg-white p-8 rounded-xl shadow border border-slate-200 text-center text-slate-500 font-medium text-lg max-w-2xl mx-auto mt-20">
+        👆 請從左上方「Global Event Select」選擇一場賽事
+      </div>
+      <div id="batch-container" class="space-y-10 pb-20 w-full" style="display: none;"></div>
+    </div>
+  </div>
+
+<script type="module">
+    import { requireAuth, supabaseLegacy as dbApi } from './supabaseClient.js';
+
+    const db = {};
+    await requireAuth();
+    const collection = (_db, name) => dbApi.collection(_db, name);
+    const getDocs = target => dbApi.getDocs(target);
+    const query = (target, ...filters) => dbApi.query(target, ...filters);
+    const where = (field, operator, value) => dbApi.where(field, operator, value);
+
+    let groupedByComp = {};
+    let activeComp = null;
+    let loadingComps = new Set();
+    let judgeComparisonEnabled = false;
+    let selectedJudgeSeat = 1;
+    let currentSkatersData = [];
+
+    function parseEvString(str) {
+        if(!str) return [];
+        return str.trim().split(/[\s,]+/).map(n => parseFloat(n)).filter(n => !isNaN(n));
+    }
+
+    function generateJudgeTds(arr, maxN, isDecimal = false) {
+        if (!arr || arr.length === 0) return Array(maxN).fill('<td class="text-slate-300 bg-slate-50/50">-</td>').join('');
+        let html = '';
+        for(let i=0; i<maxN; i++) {
+            const selectedClass = judgeComparisonEnabled && i + 1 === selectedJudgeSeat ? 'selected-judge-column' : 'bg-slate-50/50';
+            if (i < arr.length) {
+                let val = arr[i];
+                let displayVal = isDecimal ? val.toFixed(2) : Math.round(val);
+                html += `<td class="font-semibold text-slate-700 ${selectedClass}">${displayVal}</td>`;
+            } else {
+                html += `<td class="text-slate-300 ${selectedClass}"></td>`;
+            }
+        }
+        return html;
+    }
+
+    function getStoredJudgeSeat() {
+        const stored = parseInt(localStorage.getItem('viewRecordsJudgeSeat'), 10);
+        return Number.isInteger(stored) && stored >= 1 && stored <= 9 ? stored : 1;
+    }
+
+    function getSavedJudgeComparison(skaters) {
+        const saved = skaters.find(skater => skater.judge_comparison)?.judge_comparison;
+        if (!saved || typeof saved !== 'object') return null;
+        const competition = skaters[0]?.competition || '';
+        if (saved.competition && saved.competition !== competition) return null;
+        const seat = parseInt(saved.seat, 10);
+        return {
+            enabled: saved.enabled === true,
+            seat: Number.isInteger(seat) && seat >= 1 && seat <= 9 ? seat : getStoredJudgeSeat()
+        };
+    }
+
+    // 背景抓取資料，不再自己渲染選單
+    async function loadCompetition(compName) {
+        if (!compName) return;
+        activeComp = compName;
+        if (groupedByComp[compName]) {
+            renderBatchView(groupedByComp[compName]);
+            return;
+        }
+        if (loadingComps.has(compName)) return;
+
+        loadingComps.add(compName);
+        try {
+            const scoresQuery = query(
+                collection(db, "scores"),
+                where("competition", "==", compName)
+            );
+            const querySnapshot = await getDocs(scoresQuery);
+            groupedByComp[compName] = querySnapshot.docs
+                .map(doc => ({ id: doc.id, ...doc.data() }))
+                .sort((a, b) => (parseInt(a.stn) || 999) - (parseInt(b.stn) || 999));
+            if (activeComp === compName) renderBatchView(groupedByComp[compName]);
+        } catch (error) {
+            console.error("載入失敗:", error);
+            document.getElementById('skater-info-banner').innerText = "資料載入失敗，請檢查網路連線。";
+        } finally {
+            loadingComps.delete(compName);
+        }
+    }
+
+    // 【新增】監聽來自 index.html 的跨網頁廣播
+    window.addEventListener('message', (event) => {
+        if (event.data && event.data.type === 'GLOBAL_COMP_SELECTED') {
+            document.getElementById('skater-info-banner').innerText = "資料載入中，請稍候...";
+            loadCompetition(event.data.comp);
+        }
+    });
+
+    function renderBatchView(skatersArray) {
+        currentSkatersData = skatersArray;
+        const savedJudgeComparison = getSavedJudgeComparison(skatersArray);
+        if (savedJudgeComparison) {
+            judgeComparisonEnabled = savedJudgeComparison.enabled;
+            selectedJudgeSeat = savedJudgeComparison.seat;
+        } else {
+            judgeComparisonEnabled = false;
+            selectedJudgeSeat = getStoredJudgeSeat();
+        }
+        document.getElementById('judge-seat-label').textContent = `J${selectedJudgeSeat}`;
+        document.getElementById('judge-comparison-badge').classList.toggle('hidden', !judgeComparisonEnabled);
+        document.getElementById('skater-info-banner').style.display = 'none';
+        const container = document.getElementById('batch-container');
+        container.innerHTML = '';
+        container.style.display = 'block';
+
+        if(skatersArray.length === 0) {
+            container.innerHTML = `<div class="text-center text-slate-500 font-bold p-10 bg-white rounded-xl shadow border">該賽事無選手資料</div>`;
+            return;
+        }
+
+        skatersArray.forEach(data => {
+            data.official_stats = data.official_stats || {};
+            
+            let maxN = 0;
+            (data.elements || []).forEach((el, idx) => {
+                let offVals = parseEvString((data.official_stats.elements && data.official_stats.elements[idx]) || '');
+                if (offVals.length > maxN) maxN = offVals.length;
+            });
+            ['composition', 'presentation', 'skatingSkills'].forEach(key => {
+                let offVals = parseEvString((data.official_stats.pcs && data.official_stats.pcs[key]) || '');
+                if (offVals.length > maxN) maxN = offVals.length;
+            });
+            if (maxN === 0) maxN = 5;
+
+            let judgeHeaders = '';
+            for(let i=1; i<=maxN; i++) {
+                const selectedClass = judgeComparisonEnabled && i === selectedJudgeSeat ? 'selected-judge-column' : '';
+                judgeHeaders += `<th width="6%" class="${selectedClass}">J${i}</th>`;
+            }
+
+            let tesHtml = '';
+            (data.elements || []).forEach((el, idx) => {
+                if (!el.name || el.name.trim() === '') return;
+                
+                let myGoe = el.goe !== null ? Math.round(parseFloat(el.goe)) : null;
+                const savedOffEv = (data.official_stats.elements && data.official_stats.elements[idx]) ? data.official_stats.elements[idx] : '';
+                const offVals = parseEvString(savedOffEv);
+                let mean = offVals.length > 0 ? (offVals.reduce((a,b)=>a+b,0) / offVals.length) : null;
+
+                const origName = (data.original_elements && data.original_elements[idx]) ? data.original_elements[idx].name : el.name;
+                const nameHtml = (el.name !== origName) ? `<span class="text-modified" title="Original: ${origName}">${el.name}</span>` : el.name;
+                
+                const comparisonValue = judgeComparisonEnabled ? offVals[selectedJudgeSeat - 1] : myGoe;
+                let isFlagged = false;
+                if (comparisonValue !== undefined && mean !== null && Math.abs(comparisonValue - mean) > 2.00) isFlagged = true;
+                
+                let numClass = isFlagged ? 'flagged-num' : 'text-slate-500 font-bold bg-slate-50';
+                let judgeTds = generateJudgeTds(offVals, maxN, false);
+
+                tesHtml += `
+                    <tr>
+                        <td class="${numClass}">${el.id || (idx + 1)}</td>
+                        <td class="text-left font-bold text-slate-800 tracking-wide pl-4">${nameHtml}</td>
+                        <td>${el.fall ? '<span class="text-red-600 font-black">F</span>' : ''}</td>
+                        <td class="text-slate-500 text-xs">${el.info || ''}</td>
+                        ${judgeComparisonEnabled ? '' : `<td class="bg-self">${myGoe !== null ? myGoe : '-'}</td>`}
+                        ${judgeTds}
+                        <td class="font-black text-blue-800 text-base bg-blue-50/30">${mean !== null ? mean.toFixed(2) : '-'}</td>
+                    </tr>
+                `;
+            });
+
+            let pcsHtml = '';
+            const keys = ['composition', 'presentation', 'skatingSkills'];
+            const labels = ['Composition', 'Presentation', 'Skating Skills'];
+            
+            let sumMyPcs = 0;
+            let sumMeanPcs = 0;
+            let validMeanCount = 0;
+            let judgeScores = { composition: [], presentation: [], skatingSkills: [] };
+
+            keys.forEach((key, idx) => {
+                const myVal = parseFloat((data.pcs || {})[key] || 0);
+                const savedOffEv = (data.official_stats.pcs && data.official_stats.pcs[key]) ? data.official_stats.pcs[key] : '';
+                const offVals = parseEvString(savedOffEv);
+                
+                judgeScores[key] = offVals;
+                let mean = offVals.length > 0 ? (offVals.reduce((a,b)=>a+b,0) / offVals.length) : null;
+                
+                if (myVal > 0) sumMyPcs += myVal;
+                if (mean !== null && !isNaN(mean)) { sumMeanPcs += mean; validMeanCount++; }
+
+                let judgeTds = generateJudgeTds(offVals, maxN, true);
+                const comparisonValue = judgeComparisonEnabled ? offVals[selectedJudgeSeat - 1] : myVal;
+                
+                pcsHtml += `
+                    <tr class="bg-slate-50 border-t-[3px] border-slate-300">
+                        <td class="text-left font-black text-slate-800 uppercase tracking-widest pl-4">${labels[idx]}</td>
+                        ${judgeComparisonEnabled ? '' : `<td class="bg-self">${myVal > 0 ? myVal.toFixed(2) : '-'}</td>`}
+                        ${judgeTds}
+                        <td class="font-black text-blue-800 text-base bg-blue-50/30">${mean !== null ? mean.toFixed(2) : '-'}</td>
+                    </tr>
+                `;
+            });
+
+            const cLen = judgeScores.composition.length;
+            const pLen = judgeScores.presentation.length;
+            const sLen = judgeScores.skatingSkills.length;
+            let totalsArray = [];
+            if (cLen > 0 && cLen === pLen && pLen === sLen) {
+                for (let i = 0; i < cLen; i++) {
+                    totalsArray.push(judgeScores.composition[i] + judgeScores.presentation[i] + judgeScores.skatingSkills[i]);
+                }
+            }
+
+            let totalJudgeTds = generateJudgeTds(totalsArray, maxN, true);
+            let totalLabelClass = 'font-black text-slate-900 uppercase tracking-widest text-right pr-6 py-3';
+            const comparisonTotal = judgeComparisonEnabled
+                ? totalsArray[selectedJudgeSeat - 1]
+                : sumMyPcs;
+            if (validMeanCount === 3 && comparisonTotal > 0) {
+                let totalDiff = comparisonTotal - sumMeanPcs;
+                if (Math.abs(totalDiff) > 4.50) {
+                    totalLabelClass = 'font-black text-red-600 uppercase tracking-widest text-right pr-6 py-3 flex items-center justify-end gap-2';
+                    totalLabelClass += `" ><span class="text-xl">🚩</span> TOTAL SCORE`;
+                } else {
+                    totalLabelClass += `" >TOTAL SCORE`;
+                }
+            } else {
+                totalLabelClass += `" >TOTAL SCORE`;
+            }
+
+            pcsHtml += `
+                <tr class="border-t-[4px] border-slate-700 bg-slate-200">
+                    <td class="${totalLabelClass.replace('TOTAL SCORE', '')}">
+                        ${totalLabelClass.includes('🚩') ? '<span class="text-xl">🚩</span> TOTAL SCORE' : 'TOTAL SCORE'}
+                    </td>
+                    ${judgeComparisonEnabled ? '' : `<td class="bg-self py-3">${sumMyPcs > 0 ? sumMyPcs.toFixed(2) : '-'}</td>`}
+                    ${totalJudgeTds}
+                    <td class="font-black text-blue-900 text-lg py-3 bg-blue-100/50">${validMeanCount === 3 ? sumMeanPcs.toFixed(2) : '-'}</td>
+                </tr>
+            `;
+
+            const skaterCard = document.createElement('div');
+            skaterCard.className = 'bg-white rounded-xl shadow-lg border border-slate-300 overflow-hidden w-full';
+            skaterCard.innerHTML = `
+                <div class="bg-slate-800 text-white p-5 flex justify-between items-end border-b-4 border-blue-500">
+                    <div>
+                        <div class="text-blue-300 text-sm font-bold uppercase tracking-widest mb-1">${data.tier || 'Event'} | ${data.competition}</div>
+                        <div class="text-3xl font-black">#${data.stn || '-'} ${data.skater}</div>
+                    </div>
+                    <div class="text-2xl font-black text-slate-400">${data.noc || '---'}</div>
+                </div>
+                <div class="p-6 space-y-8">
+                    <div class="rounded-lg overflow-hidden border border-slate-200 shadow-sm">
+                        <table class="stat-table">
+                            <thead>
+                                <tr>
+                                    <th width="4%">#</th><th width="24%" class="text-left pl-4">Executed Element</th>
+                                    <th width="4%">Fall</th><th width="6%">Info</th>
+                                    ${judgeComparisonEnabled ? '' : '<th width="6%" class="text-indigo-700 bg-indigo-50">My EV</th>'}
+                                    ${judgeHeaders}
+                                    <th width="8%" class="text-blue-700 bg-blue-50">Mean</th>
+                                </tr>
+                            </thead>
+                            <tbody>${tesHtml}</tbody>
+                        </table>
+                    </div>
+                    <div class="rounded-lg overflow-hidden border border-slate-200 shadow-sm">
+                        <table class="stat-table">
+                            <thead>
+                                <tr>
+                                    <th width="44%" class="text-left pl-4">Program Components</th>
+                                    ${judgeComparisonEnabled ? '' : '<th width="6%" class="text-indigo-700 bg-indigo-50">My EV</th>'}
+                                    ${judgeHeaders}
+                                    <th width="8%" class="text-blue-700 bg-blue-50">Mean</th>
+                                </tr>
+                            </thead>
+                            <tbody>${pcsHtml}</tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+            container.appendChild(skaterCard);
+        });
+    }
+
+    // 啟動時背景載入資料
+    window.onload = () => {
+        const savedComp = window.sessionStorage.getItem('ISU_ACTIVE_COMP_NAME');
+        if (savedComp) loadCompetition(savedComp);
+    };
+</script>
+</body>
+</html>

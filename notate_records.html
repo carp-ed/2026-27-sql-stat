@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <title>技術台審核與裁判校準 (Tech Panel Notation)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <!-- 引入 PDF.js 核心解碼引擎 (支援 Live Stream 事後補傳 Protocol 對答案) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+    .hide-scrollbar::-webkit-scrollbar { display: none; }
+    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    
+    .stat-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: center; }
+    .stat-table th, .stat-table td { border: 1px solid #e2e8f0; padding: 6px; }
+    .stat-table th { background-color: #f1f5f9; color: #334155; font-weight: 700; font-size: 12px; }
+    .stat-table .bg-self { background-color: #f5f3ff; color: #6d28d9; font-weight: 800; }
+    .stat-table .bg-official { background-color: #f0fdf4; color: #15803d; }
+    
+    input[type="text"] { width: 100%; padding: 4px; border: 1px solid #cbd5e1; border-radius: 4px; outline: none; text-align: center; }
+    input[type="text"]:focus { border-color: #8b5cf6; box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.2); }
+    .input-left { text-align: left !important; font-weight: bold; }
+    .readonly-cell { background-color: #f8fafc; color: #475569; border: none !important; outline: none; font-weight: 700; }
+    .input-modified { background-color: #fef08a !important; color: #854d0e !important; }
+  </style>
+</head>
+<body class="p-6 h-screen flex flex-col box-border relative">
+
+  <!-- 全螢幕 PDF 解析遮罩 -->
+  <div id="loading-overlay" class="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[200] hidden flex-col items-center justify-center text-white">
+    <svg class="animate-spin h-14 w-14 text-purple-400 mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+      <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+    </svg>
+    <h2 class="text-xl font-black tracking-widest uppercase mb-1">Parsing ISU Protocol...</h2>
+    <p class="text-slate-300 text-sm font-bold" id="loading-msg">Aligning judges' details</p>
+  </div>
+
+  <!-- 浮動儲存按鈕 -->
+  <button id="floating-save-btn" onclick="saveAllNotations()" class="fixed bottom-8 right-8 bg-emerald-600 text-white px-8 py-4 rounded-full font-black shadow-2xl hover:bg-emerald-700 transition-transform active:scale-95 flex items-center gap-2 z-50 text-lg" style="display: none;">
+      💾 儲存全場變更
+  </button>
+
+  <!-- 頂部標題與雙模式工具列 -->
+  <div class="flex flex-wrap items-center justify-between gap-4 mb-4 bg-white p-4 rounded-xl shadow-sm border border-slate-200 shrink-0">
+    <div class="flex items-center gap-3">
+      <span class="text-3xl">✍️</span>
+      <div>
+        <h1 class="text-xl font-black text-purple-900 tracking-wide">Tech Panel Notation & Calibration</h1>
+        <div class="flex items-center gap-2 mt-0.5">
+          <select id="comp-selector" onchange="onSelectCompetition(this.value)" class="text-xs font-bold bg-slate-100 border border-slate-300 rounded px-2.5 py-1 text-slate-700 outline-none focus:border-purple-500">
+            <option value="">-- 選擇或等待主選單切換賽事 --</option>
+          </select>
+          <span id="protocol-status-badge" class="hidden text-[11px] font-black px-2.5 py-0.5 rounded-full"></span>
+        </div>
+      </div>
+    </div>
+
+    <div id="toolbar-actions" class="flex flex-wrap items-center gap-2.5" style="display: none;">
+      <!-- 情境 1：已預載 Protocol 的一鍵比對 -->
+      <button id="btn-one-click-compare" onclick="applyAllOfficialProtocol()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2 rounded-lg shadow-sm transition-all flex items-center gap-1.5 text-sm">
+        <span>⚡ 一鍵帶入官方成績</span>
+      </button>
+
+      <!-- 情境 2：Live Stream 事後補傳 Protocol PDF -->
+      <input type="file" id="notate-pdf-upload" accept="application/pdf" class="hidden" onchange="handleNotatePDFUpload(event)">
+      <button onclick="document.getElementById('notate-pdf-upload').click()" class="bg-rose-600 hover:bg-rose-700 text-white font-bold px-4 py-2 rounded-lg shadow-sm transition-all flex items-center gap-1.5 text-sm">
+        <span>📄 上傳 Protocol (PDF)</span>
+      </button>
+
+      <label class="flex items-center gap-2 bg-purple-50 border border-purple-200 rounded-lg px-3 py-2 text-sm font-bold text-purple-800">
+        <input type="checkbox" id="judge-comparison-toggle" onchange="onJudgeComparisonToggle(this.checked)" class="w-4 h-4 accent-purple-600 cursor-pointer">
+        <span>啟用 Judge 比對</span>
+        <select id="judge-seat-selector" onchange="onJudgeSeatChange(this.value)" disabled class="bg-white border border-purple-300 rounded px-2 py-1 font-black text-purple-900 outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed">
+          <option value="1">J1</option>
+          <option value="2">J2</option>
+          <option value="3">J3</option>
+          <option value="4">J4</option>
+          <option value="5">J5</option>
+          <option value="6">J6</option>
+          <option value="7">J7</option>
+          <option value="8">J8</option>
+          <option value="9">J9</option>
+        </select>
+      </label>
+
+    </div>
+  </div>
+
+  <!-- 全場偏差統計摘要列 -->
+  <div id="event-summary-bar" class="hidden grid grid-cols-2 md:grid-cols-4 gap-3 mb-4 shrink-0">
+    <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+      <div class="text-[11px] font-bold text-slate-400 uppercase">已比對選手 / 動作數</div>
+      <div class="text-lg font-black text-slate-800 mt-0.5" id="sum-count">0 Skaters / 0 El</div>
+    </div>
+    <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+      <div id="sum-goe-bias-label" class="text-[11px] font-bold text-slate-400 uppercase">平均 GOE 偏差 (My - Panel)</div>
+      <div class="text-lg font-black mt-0.5" id="sum-goe-bias">--</div>
+    </div>
+    <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+      <div class="text-[11px] font-bold text-slate-400 uppercase">GOE 超標警戒 (|Diff| &gt; 2.0)</div>
+      <div class="text-lg font-black text-rose-600 mt-0.5" id="sum-oac-alerts">0 筆</div>
+    </div>
+    <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+      <div id="sum-pcs-bias-label" class="text-[11px] font-bold text-slate-400 uppercase">平均 PCS 偏差 (My - Panel)</div>
+      <div class="text-lg font-black mt-0.5" id="sum-pcs-bias">--</div>
+    </div>
+  </div>
+
+  <!-- 滿版連貫編輯與比對區 -->
+  <div class="flex-1 overflow-hidden w-full relative">
+    <div id="right-content-container" class="w-full hide-scrollbar overflow-y-auto h-full pr-1 pb-32">
+      <div id="intro-banner" class="bg-white p-8 rounded-xl shadow border border-slate-200 text-center text-slate-500 font-medium text-lg max-w-2xl mx-auto mt-16">
+        👆 請從上方選單或主選單「Global Event Select」選擇一場賽事，以開始一鍵比對或匯入 Protocol PDF
+      </div>
+      <div id="batch-container" class="space-y-8 w-full" style="display: none;"></div>
+    </div>
+  </div>
+
+<script>
+    let db = null;
+    let firebaseApi = null;
+
+    let currentSkatersData = [];
+    let activeCompName = "";
+    let groupedByComp = {};
+    let activeLoadComp = null;
+    let loadingComps = new Set();
+    let selectedJudgeSeat = 1;
+    let judgeComparisonEnabled = false;
+
+    function getStoredJudgeSeat() {
+        const stored = parseInt(localStorage.getItem('notateJudgeSeat'), 10);
+        return Number.isInteger(stored) && stored >= 1 && stored <= 9 ? stored : 1;
+    }
+
+    function getStoredJudgeComparison(skaters) {
+        const saved = skaters.find(skater => skater.judge_comparison)?.judge_comparison;
+        if (!saved || typeof saved !== 'object') return null;
+        const competition = skaters[0]?.competition || activeCompName;
+        if (saved.competition && saved.competition !== competition) return null;
+        const seat = parseInt(saved.seat, 10);
+        return {
+            enabled: saved.enabled === true,
+            seat: Number.isInteger(seat) && seat >= 1 && seat <= 9 ? seat : getStoredJudgeSeat()
+        };
+    }
+
+    function getJudgeComparisonForSave() {
+        return {
+            competition: activeCompName,
+            enabled: judgeComparisonEnabled,
+            seat: judgeComparisonEnabled ? selectedJudgeSeat : null
+        };
+    }
+
+    function getSelectedJudgeScore(scores) {
+        if (!judgeComparisonEnabled || !Array.isArray(scores)) return null;
+        const score = Number(scores[selectedJudgeSeat - 1]);
+        return Number.isFinite(score) ? score : null;
+    }
+
+    function formatJudgeScore(score) {
+        return score === null ? '-' : score.toFixed(2);
+    }
+
+    function setJudgeColumnsVisible(visible) {
+        document.querySelectorAll('[data-my-score-header]').forEach(header => {
+            header.textContent = visible ? (header.dataset.scoreType === 'goe' ? 'Judge GOE' : 'Judge PCS') : (header.dataset.scoreType === 'goe' ? 'My GOE' : 'My PCS');
+        });
+        document.querySelectorAll('[data-my-score-cell]').forEach(cell => {
+            const sid = cell.dataset.skater;
+            const key = cell.dataset.key;
+            const score = visible
+                ? getSelectedJudgeScore(key === 'goe'
+                    ? currentSkatersData.find(s => s.id === sid)?.official_elements?.[Number(cell.dataset.idx)]?.judges
+                    : currentSkatersData.find(s => s.id === sid)?.official_pcs?.[key])
+                : key === 'goe'
+                    ? currentSkatersData.find(s => s.id === sid)?.elements?.[Number(cell.dataset.idx)]?.goe
+                    : parseFloat(currentSkatersData.find(s => s.id === sid)?.pcs?.[key] || 0) || null;
+            cell.textContent = score === null || score === '' ? '-' : (key === 'goe' ? score : Number(score).toFixed(2));
+        });
+        document.getElementById('sum-goe-bias-label').textContent = visible ? '平均 GOE 偏差 (Judge - Panel)' : '平均 GOE 偏差 (My - Panel)';
+        document.getElementById('sum-pcs-bias-label').textContent = visible ? '平均 PCS 偏差 (Judge - Panel)' : '平均 PCS 偏差 (My - Panel)';
+    }
+
+    window.onJudgeComparisonToggle = function(enabled) {
+        judgeComparisonEnabled = Boolean(enabled);
+        document.getElementById('judge-seat-selector').disabled = !judgeComparisonEnabled;
+        setJudgeColumnsVisible(judgeComparisonEnabled);
+
+        if (judgeComparisonEnabled) {
+            onJudgeSeatChange(document.getElementById('judge-seat-selector').value);
+        } else {
+            refreshComparisonStats();
+        }
+    };
+
+    function refreshComparisonStats() {
+        currentSkatersData.forEach(skater => {
+            (skater.elements || []).forEach((el, idx) => {
+                updateStats(skater.id, idx, 'elem', el.goe ?? '');
+            });
+            ['composition', 'presentation', 'skatingSkills'].forEach(key => {
+                const value = parseFloat((skater.pcs || {})[key] || 0);
+                updateStats(skater.id, key, 'pcs', value > 0 ? value : '');
+            });
+        });
+    }
+
+    window.onJudgeSeatChange = function(value) {
+        const seat = parseInt(value, 10);
+        if (!Number.isInteger(seat) || seat < 1 || seat > 9) return;
+        if (!judgeComparisonEnabled) return;
+        selectedJudgeSeat = seat;
+        localStorage.setItem('notateJudgeSeat', String(seat));
+        document.getElementById('judge-seat-selector').value = String(seat);
+
+        setJudgeColumnsVisible(true);
+
+        refreshComparisonStats();
+    };
+
+    async function initializeFirebase() {
+        try {
+            const supabaseModule = await import("./supabaseClient.js");
+            const session = await supabaseModule.requireAuth();
+            if (!session) throw new Error("Authentication required");
+            db = {};
+            firebaseApi = supabaseModule.supabaseLegacy;
+            const savedComp = activeLoadComp || window.sessionStorage.getItem('ISU_ACTIVE_COMP_NAME');
+            if (savedComp) await loadCompetition(savedComp);
+        } catch (error) {
+            console.error("Firebase 初始化失敗:", error);
+            document.getElementById('intro-banner').innerText = "Supabase 連線失敗，請檢查登入或資料庫權限。";
+        }
+    }
+
+    // ==========================================
+    // 📊 統計與偏差計算核心
+    // ==========================================
+    function calcStats(numArray) {
+        if (!numArray || numArray.length === 0) return { mean: '' };
+        const mean = numArray.reduce((a, b) => a + b, 0) / numArray.length;
+        return { mean: parseFloat(mean.toFixed(2)) };
+    }
+
+    function parseEvString(str) {
+        if (Array.isArray(str)) return str.map(Number).filter(n => !isNaN(n));
+        if (!str) return [];
+        return String(str).trim().split(/[\s,]+/).map(n => parseFloat(n)).filter(n => !isNaN(n));
+    }
+
+    function formatSignedDiff(diff) {
+        if (diff === null || diff === undefined || isNaN(diff)) return '-';
+        const rounded = parseFloat(diff.toFixed(2));
+        if (rounded > 0) return `+${rounded.toFixed(2)}`;
+        return rounded.toFixed(2);
+    }
+
+    window.updateStats = function(skaterId, rowId, type, myEvValue) {
+        const inputEl = document.getElementById(`off-ev-${type}-${skaterId}-${rowId}`);
+        if (!inputEl) return;
+        const stats = calcStats(parseEvString(inputEl.value));
+        const meanEl = document.getElementById(`mean-${type}-${skaterId}-${rowId}`);
+        if (meanEl) meanEl.value = stats.mean;
+
+        const diffEl = document.getElementById(`diff-${type}-${skaterId}-${rowId}`);
+        const skater = currentSkatersData.find(s => s.id === skaterId);
+        const comparisonValue = judgeComparisonEnabled
+            ? (type === 'elem'
+                ? getSelectedJudgeScore(skater?.official_elements?.[rowId]?.judges)
+                : getSelectedJudgeScore(skater?.official_pcs?.[rowId]))
+            : myEvValue;
+        const hasMyVal = comparisonValue !== null && comparisonValue !== undefined && comparisonValue !== '' && !isNaN(parseFloat(comparisonValue));
+
+        if (stats.mean !== '' && hasMyVal) {
+            const diff = parseFloat(comparisonValue) - stats.mean;
+            if (diffEl) {
+                diffEl.innerText = formatSignedDiff(diff);
+                diffEl.className = `font-mono font-bold ${Math.abs(diff) > 2.0 ? 'text-rose-600' : (diff > 0.5 ? 'text-indigo-600' : (diff < -0.5 ? 'text-amber-600' : 'text-emerald-600'))}`;
+            }
+            if (type === 'elem') {
+                const flagEl = document.getElementById(`flag-elem-${skaterId}-${rowId}`);
+                if (flagEl) flagEl.innerText = Math.abs(diff) > 2.0 ? '🚨' : '';
+            }
+        } else {
+            if (diffEl) { diffEl.innerText = '-'; diffEl.className = 'text-slate-400'; }
+            if (type === 'elem') {
+                const flagEl = document.getElementById(`flag-elem-${skaterId}-${rowId}`);
+                if (flagEl) flagEl.innerText = '';
+            }
+        }
+
+        recalcEventSummary();
+    };
+
+    function recalcEventSummary() {
+        let comparedSkaters = 0;
+        let comparedElements = 0;
+        let totalGoeDiff = 0;
+        let oacAlerts = 0;
+        let comparedPcs = 0;
+        let totalPcsDiff = 0;
+
+        currentSkatersData.forEach(skater => {
+            const sid = skater.id;
+            let skaterHasComparison = false;
+
+            (skater.elements || []).forEach((el, idx) => {
+                if (!el || (!el.name && !(skater.official_elements && skater.official_elements[idx]))) return;
+                const meanStr = document.getElementById(`mean-elem-${sid}-${idx}`)?.value;
+                const comparisonValue = judgeComparisonEnabled
+                    ? getSelectedJudgeScore(skater.official_elements?.[idx]?.judges)
+                    : el.goe;
+                if (meanStr !== undefined && meanStr !== '' && comparisonValue !== null && comparisonValue !== undefined && comparisonValue !== '') {
+                    const diff = parseFloat(comparisonValue) - parseFloat(meanStr);
+                    totalGoeDiff += diff;
+                    comparedElements++;
+                    skaterHasComparison = true;
+                    if (Math.abs(diff) > 2.0) oacAlerts++;
+                }
+
+            });
+
+            ['composition', 'presentation', 'skatingSkills'].forEach(key => {
+                const myVal = parseFloat((skater.pcs || {})[key]);
+                const comparisonValue = judgeComparisonEnabled
+                    ? getSelectedJudgeScore(skater.official_pcs?.[key])
+                    : myVal;
+
+                const meanStr = document.getElementById(`mean-pcs-${sid}-${key}`)?.value;
+                if (meanStr !== undefined && meanStr !== '' && comparisonValue !== null && !isNaN(comparisonValue) && comparisonValue > 0) {
+                    totalPcsDiff += (comparisonValue - parseFloat(meanStr));
+                    comparedPcs++;
+                    skaterHasComparison = true;
+                }
+            });
+
+            if (skaterHasComparison) comparedSkaters++;
+        });
+
+        const sumBar = document.getElementById('event-summary-bar');
+        if (currentSkatersData.length === 0) {
+            sumBar.classList.add('hidden');
+            return;
+        }
+        sumBar.classList.remove('hidden');
+
+        document.getElementById('sum-count').innerText = `${comparedSkaters} Skaters / ${comparedElements} El`;
+        
+        const avgGoeBias = comparedElements > 0 ? (totalGoeDiff / comparedElements) : null;
+        const goeBiasEl = document.getElementById('sum-goe-bias');
+        goeBiasEl.innerText = avgGoeBias !== null ? formatSignedDiff(avgGoeBias) : '--';
+        goeBiasEl.className = `text-lg font-black mt-0.5 ${avgGoeBias === null ? 'text-slate-400' : (avgGoeBias >= 0 ? 'text-indigo-600' : 'text-amber-600')}`;
+
+        document.getElementById('sum-oac-alerts').innerText = `${oacAlerts} 筆`;
+
+        const avgPcsBias = comparedPcs > 0 ? (totalPcsDiff / comparedPcs) : null;
+        const pcsBiasEl = document.getElementById('sum-pcs-bias');
+        pcsBiasEl.innerText = avgPcsBias !== null ? formatSignedDiff(avgPcsBias) : '--';
+        pcsBiasEl.className = `text-lg font-black mt-0.5 ${avgPcsBias === null ? 'text-slate-400' : (avgPcsBias >= 0 ? 'text-indigo-600' : 'text-amber-600')}`;
+
+    }
+
+    // ==========================================
+    // ⚡ 模式一：一鍵帶入預載的官方 Protocol 成績
+    // ==========================================
+    function applyOfficialToSkater(skater, forceOverwrite = false) {
+        const sid = skater.id;
+        const offEls = Array.isArray(skater.official_elements) ? skater.official_elements : [];
+        const offPcs = skater.official_pcs || {};
+
+        let appliedCount = 0;
+
+        offEls.forEach((offEl, idx) => {
+            if (!offEl || !Array.isArray(offEl.judges) || offEl.judges.length === 0) return;
+            const inputEl = document.getElementById(`off-ev-elem-${sid}-${idx}`);
+            if (inputEl && (forceOverwrite || !inputEl.value.trim())) {
+                inputEl.value = offEl.judges.join(' ');
+                inputEl.style.backgroundColor = '#dcfce7';
+                setTimeout(() => inputEl.style.backgroundColor = '', 600);
+                const myGoe = (skater.elements && skater.elements[idx]) ? skater.elements[idx].goe : null;
+                window.updateStats(sid, idx, 'elem', myGoe);
+                appliedCount++;
+            }
+        });
+
+        ['composition', 'presentation', 'skatingSkills'].forEach(key => {
+            const judgesArr = offPcs[key];
+            if (!Array.isArray(judgesArr) || judgesArr.length === 0) return;
+            const inputEl = document.getElementById(`off-ev-pcs-${sid}-${key}`);
+            if (inputEl && (forceOverwrite || !inputEl.value.trim())) {
+                inputEl.value = judgesArr.join(' ');
+                inputEl.style.backgroundColor = '#dcfce7';
+                setTimeout(() => inputEl.style.backgroundColor = '', 600);
+                const myVal = (skater.pcs || {})[key] || 0;
+                window.updateStats(sid, key, 'pcs', myVal);
+                appliedCount++;
+            }
+        });
+
+        return appliedCount;
+    }
+
+    window.applyAllOfficialProtocol = function() {
+        let totalApplied = 0;
+        currentSkatersData.forEach(skater => {
+            totalApplied += applyOfficialToSkater(skater, true);
+        });
+        if (totalApplied === 0) {
+            alert("⚠️ 目前這場賽事尚未綁定官方 Protocol 資料。\n\n如果是 Live Stream 實戰，請點擊右上方【📄 上傳 Protocol (PDF)】直接匯入對答案！");
+        } else {
+            recalcEventSummary();
+        }
+    };
+
+    window.applySingleSkaterOfficial = function(sid) {
+        const skater = currentSkatersData.find(s => s.id === sid);
+        if (!skater) return;
+        const count = applyOfficialToSkater(skater, true);
+        if (count === 0) {
+            alert("此選手尚未綁定官方 Protocol 成績，請先上傳 Protocol PDF。");
+        }
+    };
+
+    // ==========================================
+    // 🧠 模式二：Live Stream 事後補傳 PDF 解析引擎
+    // ==========================================
+    async function extractTextFromPDF(arrayBuffer) {
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        let fullText = "";
+        
+        for (let i = 1; i <= pdf.numPages; i++) {
+            const page = await pdf.getPage(i);
+            const content = await page.getTextContent();
+            const items = content.items;
+
+            items.sort((a, b) => b.transform[5] - a.transform[5]);
+
+            const lines = [];
+            let currentLine = [];
+            let currentY = items.length > 0 ? items[0].transform[5] : 0;
+
+            for (const item of items) {
+                if (Math.abs(item.transform[5] - currentY) > 4) {
+                    currentLine.sort((a, b) => a.transform[4] - b.transform[4]);
+                    lines.push(currentLine.map(i => i.str).join(" "));
+                    currentLine = [];
+                    currentY = item.transform[5];
+                }
+                currentLine.push(item);
+            }
+            if (currentLine.length > 0) {
+                currentLine.sort((a, b) => a.transform[4] - b.transform[4]);
+                lines.push(currentLine.map(i => i.str).join(" "));
+            }
+            fullText += lines.join("\n") + "\n";
+        }
+        return fullText;
+    }
+
+    function parseISUProtocol(text) {
+        const lines = text.split('\n');
+        const skaters = [];
+        let currentSkater = null;
+
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i].trim().replace(/\s+/g, ' ');
+            if (!line) continue;
+
+            const skaterMatch = line.match(/^(\d+)\s+([\p{L}\p{N}\-\/\s']+?)\s+([^\s\d]{3}\d?)\s+(\d+)\s+[\d\.]+/u);
+            if (skaterMatch) {
+                if (currentSkater) skaters.push(currentSkater);
+                currentSkater = {
+                    stn: parseInt(skaterMatch[4], 10),
+                    skater: skaterMatch[2].trim(),
+                    noc: skaterMatch[3],
+                    official_elements: [],
+                    official_pcs: { composition: [], presentation: [], skatingSkills: [] }
+                };
+                continue;
+            }
+
+            if (!currentSkater) continue;
+
+            const elMatch = line.match(/^(\d+)\s+([A-Za-z0-9\+\*\<\>q\!eV]+)\s+(.*)$/);
+            if (elMatch) {
+                const elNum = parseInt(elMatch[1], 10);
+                const elName = elMatch[2];
+                const scoresStr = elMatch[3].replace(/x/g, '').trim();
+                const scores = scoresStr.split(/\s+/).map(Number).filter(n => !isNaN(n));
+
+                if (scores.length >= 3) {
+                    currentSkater.official_elements.push({
+                        num: elNum,
+                        name: elName,
+                        bv: scores[0],
+                        goe: scores[1],
+                        ref: scores[scores.length - 1],
+                        judges: scores.slice(2, scores.length - 1)
+                    });
+                }
+                continue;
+            }
+
+            const pcsMatch = line.match(/^(Composition|Presentation|Skating Skills)\s+[\d\.]+\s+(.*)$/);
+            if (pcsMatch) {
+                const category = pcsMatch[1];
+                const scores = pcsMatch[2].trim().split(/\s+/).map(Number).filter(n => !isNaN(n));
+                if (scores.length >= 1) {
+                    const judges = scores.slice(0, scores.length - 1);
+                    if (category === 'Composition') currentSkater.official_pcs.composition = judges;
+                    if (category === 'Presentation') currentSkater.official_pcs.presentation = judges;
+                    if (category === 'Skating Skills') currentSkater.official_pcs.skatingSkills = judges;
+                }
+            }
+        }
+        if (currentSkater) skaters.push(currentSkater);
+        return skaters;
+    }
+
+    function normalizeName(name) {
+        return String(name || '').toLowerCase().replace(/[^a-z\p{L}]/gu, '');
+    }
+
+    function hydrateElementsFromPlan(skater) {
+        const plannedElements = Array.isArray(skater.planned_elements)
+            ? skater.planned_elements
+            : String(skater.planned_elements || '').split(',').map(value => value.trim()).filter(Boolean);
+        const plannedFalls = Array.isArray(skater.planned_falls)
+            ? skater.planned_falls
+            : String(skater.planned_falls || '').split(',').map(value => value.trim().toLowerCase() === 'true');
+        const plannedInfo = Array.isArray(skater.planned_info)
+            ? skater.planned_info
+            : String(skater.planned_info || '').split(',').map(value => value.trim());
+
+        if (plannedElements.length === 0) return;
+
+        const elements = Array.isArray(skater.elements) ? skater.elements : [];
+        skater.elements = plannedElements.map((name, idx) => {
+            const existing = elements[idx] || {};
+            return {
+                id: existing.id || idx + 1,
+                name: existing.name || name,
+                goe: existing.goe ?? null,
+                fall: existing.fall ?? Boolean(plannedFalls[idx]),
+                info: existing.info ?? plannedInfo[idx] ?? ''
+            };
+        });
+    }
+
+    window.handleNotatePDFUpload = async function(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        if (currentSkatersData.length === 0) {
+            alert("請先在上方選擇一場賽事，再上傳該場賽事的 Protocol PDF！");
+            event.target.value = '';
+            return;
+        }
+
+        document.getElementById('loading-overlay').style.display = 'flex';
+        document.getElementById('loading-msg').innerText = 'Extracting judges details from PDF...';
+
+        try {
+            const arrayBuffer = await file.arrayBuffer();
+            const rawText = await extractTextFromPDF(arrayBuffer);
+            const parsedSkaters = parseISUProtocol(rawText);
+
+            if (parsedSkaters.length === 0) throw new Error("無法在 PDF 中辨識出選手成績表。");
+
+            let matchedCount = 0;
+
+            parsedSkaters.forEach(parsed => {
+                // 優先以出場序 (STN) 配對，次要以正規化姓名配對
+                let target = currentSkatersData.find(s => parseInt(s.stn, 10) === parsed.stn);
+                if (!target) {
+                    const pNorm = normalizeName(parsed.skater);
+                    target = currentSkatersData.find(s => normalizeName(s.skater) === pNorm);
+                }
+
+                if (target) {
+                    target.official_elements = parsed.official_elements;
+                    target.official_pcs = parsed.official_pcs;
+                    matchedCount++;
+                }
+            });
+
+            if (matchedCount === 0) {
+                throw new Error("PDF 中的選手無法與目前賽事的 STN 或姓名配對。");
+            }
+
+            // 重新渲染並自動展開官方對照，完整保留使用者的 live elements 與 pcs
+            renderBatchNotate(currentSkatersData, true);
+
+            alert(`✅ Protocol PDF 解析完成！\n\n成功配對 ${matchedCount} 位選手並填入官方裁判給分（您的直播打分已完整保留）。\n記得點擊右下角【💾 儲存全場變更】將官方解答一併存入雲端！`);
+        } catch (err) {
+            console.error(err);
+            alert("PDF 解析失敗：" + err.message);
+        } finally {
+            document.getElementById('loading-overlay').style.display = 'none';
+            event.target.value = '';
+        }
+    };
+
+    // ==========================================
+    // ✍️ UI 互動與資料讀寫
+    // ==========================================
+    window.checkModified = function(skaterId, idx) {
+        const skater = currentSkatersData.find(s => s.id === skaterId);
+        const inputEl = document.getElementById(`name-${skaterId}-${idx}`);
+        const origVal = (skater.original_elements && skater.original_elements[idx]) ? skater.original_elements[idx].name : (skater.elements[idx]?.name || '');
+        if (inputEl.value !== origVal) inputEl.classList.add('input-modified');
+        else inputEl.classList.remove('input-modified');
+    };
+
+    window.updateFall = function(skaterId, idx) {
+        const skater = currentSkatersData.find(s => s.id === skaterId);
+        if (skater.elements[idx]) {
+            skater.elements[idx].fall = document.getElementById(`fall-${skaterId}-${idx}`).checked;
+        }
+    };
+
+    window.deleteSkaterRecord = async function(skaterId) {
+        if (!db || !firebaseApi) return;
+        if (confirm("⚠️ 警告：確定要從雲端徹底刪除這名選手的資料嗎？此動作無法復原！")) {
+            try {
+                await firebaseApi.deleteDoc(firebaseApi.doc(db, "scores", skaterId));
+                alert('✅ 刪除成功！');
+                currentSkatersData = currentSkatersData.filter(s => s.id !== skaterId);
+                if (activeCompName && groupedByComp[activeCompName]) {
+                    groupedByComp[activeCompName] = currentSkatersData;
+                }
+                renderBatchNotate(currentSkatersData);
+            } catch (e) { 
+                alert('刪除失敗，請檢查網路連線！'); 
+            }
+        }
+    };
+
+    window.onSelectCompetition = function(compName) {
+        if (!compName) return;
+        activeCompName = compName;
+        window.sessionStorage.setItem('ISU_ACTIVE_COMP_NAME', compName);
+        renderBatchNotate(groupedByComp[compName] || []);
+    };
+
+    async function loadCompetition(compName) {
+        if (!db || !firebaseApi || !compName) return;
+        activeLoadComp = compName;
+
+        if (groupedByComp[compName]) {
+            renderLoadedCompetition(compName);
+            return;
+        }
+        if (loadingComps.has(compName)) return;
+
+        loadingComps.add(compName);
+        try {
+            const scoresQuery = firebaseApi.query(
+                firebaseApi.collection(db, "scores"),
+                firebaseApi.where("competition", "==", compName)
+            );
+            const querySnapshot = await firebaseApi.getDocs(scoresQuery);
+            groupedByComp[compName] = querySnapshot.docs
+                .map(docSnap => ({ id: docSnap.id, ...docSnap.data() }))
+                .sort((a, b) => (parseInt(a.stn, 10) || 999) - (parseInt(b.stn, 10) || 999));
+            if (activeLoadComp === compName) renderLoadedCompetition(compName);
+        } catch (error) {
+            console.error("載入失敗:", error);
+            document.getElementById('intro-banner').innerText = "資料載入失敗，請檢查網路連線。";
+        } finally {
+            loadingComps.delete(compName);
+        }
+    }
+
+    function renderLoadedCompetition(compName) {
+        const selector = document.getElementById('comp-selector');
+        selector.replaceChildren(new Option(`-- ${compName} --`, compName));
+        selector.value = compName;
+        activeCompName = compName;
+        window.sessionStorage.setItem('ISU_ACTIVE_COMP_NAME', compName);
+        renderBatchNotate(groupedByComp[compName]);
+    }
+
+    // 監聽來自 index.html 的跨網頁廣播
+    window.addEventListener('message', (event) => {
+        if (event.data && event.data.type === 'GLOBAL_COMP_SELECTED') {
+            const selectedComp = event.data.comp;
+            activeCompName = selectedComp;
+            const selector = document.getElementById('comp-selector');
+            if (selector) selector.value = selectedComp;
+
+            document.getElementById('intro-banner').innerText = "資料載入中，請稍候...";
+            loadCompetition(selectedComp);
+        }
+    });
+
+    function renderBatchNotate(skatersArray, autoFillOfficial = false) {
+        currentSkatersData = skatersArray;
+        const savedJudgeComparison = getStoredJudgeComparison(skatersArray);
+        judgeComparisonEnabled = savedJudgeComparison?.enabled ?? false;
+        selectedJudgeSeat = savedJudgeComparison?.seat ?? getStoredJudgeSeat();
+        document.getElementById('judge-seat-selector').value = String(selectedJudgeSeat);
+        document.getElementById('judge-comparison-toggle').checked = judgeComparisonEnabled;
+        document.getElementById('judge-seat-selector').disabled = !judgeComparisonEnabled;
+        setJudgeColumnsVisible(judgeComparisonEnabled);
+        document.getElementById('intro-banner').style.display = 'none';
+        const container = document.getElementById('batch-container');
+        container.innerHTML = '';
+        container.style.display = 'block';
+        
+        if (skatersArray.length === 0) {
+            document.getElementById('floating-save-btn').style.display = 'none';
+            document.getElementById('toolbar-actions').style.display = 'none';
+            document.getElementById('event-summary-bar').classList.add('hidden');
+            container.innerHTML = '<div class="text-center text-slate-500 font-bold p-10 bg-white rounded-xl shadow border">該賽事目前無選手資料。</div>';
+            return;
+        }
+
+        document.getElementById('floating-save-btn').style.display = 'flex';
+        document.getElementById('toolbar-actions').style.display = 'flex';
+
+        const hasAnyOfficial = skatersArray.some(s => Array.isArray(s.official_elements) && s.official_elements.length > 0);
+        const statusBadge = document.getElementById('protocol-status-badge');
+        const compareButton = document.getElementById('btn-one-click-compare');
+        statusBadge.classList.remove('hidden');
+        if (hasAnyOfficial) {
+            statusBadge.className = 'text-[11px] font-black px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700';
+            statusBadge.innerText = '🏆 官方 Protocol 已就緒 (可一鍵比對)';
+            compareButton.disabled = false;
+            compareButton.classList.remove('opacity-50', 'cursor-not-allowed');
+        } else {
+            statusBadge.className = 'text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700';
+            statusBadge.innerText = '⏳ 尚未匯入官方 Protocol (可上傳 PDF 對答案)';
+            compareButton.disabled = true;
+            compareButton.classList.add('opacity-50', 'cursor-not-allowed');
+        }
+
+        skatersArray.forEach(data => {
+            data.official_stats = data.official_stats || {};
+            hydrateElementsFromPlan(data);
+            data.elements = Array.isArray(data.elements) ? data.elements : [];
+            const sid = data.id;
+            const offElems = Array.isArray(data.official_elements) ? data.official_elements : [];
+            const skaterHasOfficial = offElems.length > 0;
+            
+            const maxRows = Math.max(data.elements.length, offElems.length);
+            let tesHtml = '';
+
+            for (let idx = 0; idx < maxRows; idx++) {
+                const el = data.elements[idx] || { id: idx + 1, name: '', goe: null, fall: false, info: '' };
+                const offEl = offElems[idx] || null;
+                if ((!el.name || el.name.trim() === '') && !offEl) continue;
+
+                const savedOffEv = (data.official_stats.elements && data.official_stats.elements[idx]) ? data.official_stats.elements[idx] : '';
+                const origName = (data.original_elements && data.original_elements[idx]) ? data.original_elements[idx].name : (el.name || '');
+                const isModClass = (el.name && el.name !== origName) ? 'input-modified' : '';
+                const offNameLabel = offEl ? offEl.name : '<span class="text-slate-300">-</span>';
+                const judgeScore = getSelectedJudgeScore(offEl?.judges);
+                const judgeDiff = judgeScore !== null && el.goe !== null && el.goe !== undefined && el.goe !== ''
+                    ? parseFloat(el.goe) - judgeScore
+                    : null;
+
+                tesHtml += `
+                    <tr>
+                        <td class="text-slate-500 font-bold">${el.id || (idx + 1)}</td>
+                        <td><input type="text" id="name-${sid}-${idx}" class="input-left ${isModClass}" value="${el.name || ''}" oninput="checkModified('${sid}', ${idx})" title="Orig: ${origName}"></td>
+                        <td class="text-left font-bold text-slate-700 bg-slate-50/70 px-2">${offNameLabel}</td>
+                        <td style="text-align: center;"><input type="checkbox" id="fall-${sid}-${idx}" ${el.fall ? 'checked' : ''} onchange="updateFall('${sid}', ${idx})" class="w-4 h-4 cursor-pointer"></td>
+                        <td><input type="text" id="info-${sid}-${idx}" value="${el.info || ''}" placeholder="-"></td>
+                        <td data-my-score-cell data-skater="${sid}" data-key="goe" data-idx="${idx}" class="bg-self">${judgeComparisonEnabled ? formatJudgeScore(judgeScore) : (el.goe !== null && el.goe !== undefined ? el.goe : '-')}</td>
+                        <td class="bg-official">
+                            <input type="text" id="off-ev-elem-${sid}-${idx}" class="excel-paste-elem" data-skater="${sid}" data-idx="${idx}" value="${savedOffEv}" placeholder="e.g. 1 2 1" oninput="updateStats('${sid}', ${idx}, 'elem', '${el.goe ?? ''}')">
+                        </td>
+                        <td><input type="text" id="mean-elem-${sid}-${idx}" class="readonly-cell" readonly></td>
+                        <td id="diff-elem-${sid}-${idx}" class="text-slate-400">-</td>
+                        <td id="flag-elem-${sid}-${idx}" class="text-rose-600 font-bold"></td>
+                    </tr>
+                `;
+            }
+
+            let pcsHtml = '';
+            const myPcsNums = [];
+            ['composition', 'presentation', 'skatingSkills'].forEach((key, idx) => {
+                const labels = ['Composition', 'Presentation', 'Skating Skills'];
+                const rawMyVal = (data.pcs || {})[key];
+                const myValNum = parseFloat(rawMyVal || 0);
+                if (myValNum > 0) myPcsNums.push(myValNum);
+                const myValDisplay = myValNum > 0 ? myValNum.toFixed(2) : '-';
+                const savedOffEv = (data.official_stats.pcs && data.official_stats.pcs[key]) ? data.official_stats.pcs[key] : '';
+                const judgeScore = getSelectedJudgeScore(data.official_pcs?.[key]);
+                const judgeDiff = judgeScore !== null && myValNum > 0 ? myValNum - judgeScore : null;
+
+                pcsHtml += `
+                    <tr>
+                        <td class="text-left font-bold text-slate-700 uppercase">${labels[idx]}</td>
+                        <td data-my-score-cell data-skater="${sid}" data-key="${key}" class="bg-self text-base">${judgeComparisonEnabled ? formatJudgeScore(judgeScore) : myValDisplay}</td>
+                        <td class="bg-official">
+                            <input type="text" id="off-ev-pcs-${sid}-${key}" class="excel-paste-pcs" data-skater="${sid}" data-key="${key}" data-idx="${idx}" value="${savedOffEv}" placeholder="e.g. 6.25 6.50" oninput="updateStats('${sid}', '${key}', 'pcs', '${myValNum > 0 ? myValNum : ''}')">
+                        </td>
+                        <td><input type="text" id="mean-pcs-${sid}-${key}" class="readonly-cell" readonly></td>
+                        <td id="diff-pcs-${sid}-${key}" class="text-slate-400">-</td>
+                    </tr>
+                `;
+            });
+
+            const skaterCard = document.createElement('div');
+            skaterCard.className = 'bg-white rounded-xl shadow border border-purple-200 overflow-hidden';
+            
+            skaterCard.innerHTML = `
+                <div class="bg-purple-50 p-4 border-b border-purple-200 flex justify-between items-end flex-wrap gap-4">
+                    <div>
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="text-purple-600 text-xs font-bold uppercase tracking-widest">${data.tier || 'COMPETITOR'}</span>
+                            ${skaterHasOfficial ? '<span class="bg-indigo-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full">🏆 Official Attached</span>' : ''}
+                        </div>
+                        <div class="text-2xl font-black text-purple-900 flex items-center gap-1">
+                            <span class="text-xl">#</span>
+                            <input type="text" id="edit-skater-stn-${sid}" value="${data.stn || ''}" class="w-10 font-black bg-transparent border-b border-dashed border-purple-300 outline-none text-center text-purple-900" placeholder="-">
+                            <input type="text" id="edit-skater-name-${sid}" value="${data.skater}" class="font-black bg-transparent border-b border-dashed border-purple-300 outline-none w-52 input-left ml-2">
+                        </div>
+                    </div>
+                    <div class="flex items-end gap-3">
+                        <div>
+                            <label class="text-xs font-bold text-purple-500 mr-1">NOC</label>
+                            <input type="text" id="edit-skater-noc-${sid}" value="${data.noc || ''}" class="w-16 font-bold bg-transparent border-b border-dashed border-purple-300 outline-none text-xl text-purple-900 text-center">
+                        </div>
+                        ${skaterHasOfficial ? `
+                        <button onclick="applySingleSkaterOfficial('${sid}')" class="bg-indigo-100 text-indigo-700 hover:bg-indigo-600 hover:text-white px-3 py-2 rounded text-xs font-black border border-indigo-200 transition-colors shadow-sm">
+                            ⚡ 帶入官方成績
+                        </button>` : ''}
+                        <button onclick="deleteSkaterRecord('${sid}')" class="bg-red-50 text-red-600 hover:bg-red-600 hover:text-white px-3 py-2 rounded text-xs font-bold border border-red-200 transition-colors shadow-sm">
+                            🗑️ 刪除
+                        </button>
+                    </div>
+                </div>
+                <div class="p-4 space-y-6">
+                    <table class="stat-table">
+                        <thead>
+                            <tr>
+                                <th width="4%">#</th>
+                                <th width="16%">My Element</th>
+                                <th width="16%">Official Element</th>
+                                <th width="5%">Fall</th>
+                                <th width="8%">Info</th>
+                                <th width="8%" data-my-score-header data-score-type="goe">${judgeComparisonEnabled ? 'Judge GOE' : 'My GOE'}</th>
+                                <th width="20%">Official EVs</th>
+                                <th width="8%">Mean</th>
+                                <th width="9%">Diff (Bias)</th>
+                                <th width="6%">Flag</th>
+                            </tr>
+                        </thead>
+                        <tbody>${tesHtml}</tbody>
+                    </table>
+                    <table class="stat-table">
+                        <thead>
+                            <tr>
+                                <th width="36%">Program Components</th>
+                                <th width="12%" data-my-score-header data-score-type="pcs">${judgeComparisonEnabled ? 'Judge PCS' : 'My PCS'}</th>
+                                <th width="26%">Official EVs</th>
+                                <th width="13%">Panel Mean</th>
+                                <th width="13%">Diff (Bias)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${pcsHtml}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+            container.appendChild(skaterCard);
+
+            // 若已有儲存過的 official_stats 先計算；若無且開啟自動帶入（如剛上傳 PDF），則自動填入官方成績
+            if (autoFillOfficial && skaterHasOfficial) {
+                applyOfficialToSkater(data, true);
+            } else {
+                for (let idx = 0; idx < maxRows; idx++) {
+                    const el = data.elements[idx] || {};
+                    updateStats(sid, idx, 'elem', el.goe ?? '');
+                }
+                ['composition', 'presentation', 'skatingSkills'].forEach((key) => {
+                    const myVal = parseFloat((data.pcs || {})[key] || 0);
+                    updateStats(sid, key, 'pcs', myVal > 0 ? myVal : '');
+                });
+            }
+        });
+
+        recalcEventSummary();
+    }
+
+    // 保留 Excel 整列貼上功能
+    document.getElementById('right-content-container').addEventListener('paste', function(e) {
+        if (e.target.classList.contains('excel-paste-elem')) {
+            e.preventDefault();
+            const rows = (e.clipboardData || window.clipboardData).getData('text').split('\n');
+            const sid = e.target.getAttribute('data-skater');
+            const startIdx = parseInt(e.target.getAttribute('data-idx'), 10);
+            const skater = currentSkatersData.find(s => s.id === sid);
+
+            rows.forEach((rowStr, offset) => {
+                if (!rowStr.trim()) return;
+                const targetIdx = startIdx + offset;
+                if (targetIdx < 16 && skater) {
+                    const el = document.getElementById(`off-ev-elem-${sid}-${targetIdx}`);
+                    if (el) {
+                        el.value = rowStr.trim().replace(/\t/g, ' ');
+                        const myGoe = (skater.elements && skater.elements[targetIdx]) ? (skater.elements[targetIdx].goe ?? '') : '';
+                        window.updateStats(sid, targetIdx, 'elem', myGoe);
+                    }
+                }
+            });
+        }
+        else if (e.target.classList.contains('excel-paste-pcs')) {
+            e.preventDefault();
+            const rows = (e.clipboardData || window.clipboardData).getData('text').split('\n');
+            const sid = e.target.getAttribute('data-skater');
+            const startIdx = parseInt(e.target.getAttribute('data-idx'), 10);
+            const skater = currentSkatersData.find(s => s.id === sid);
+            const keys = ['composition', 'presentation', 'skatingSkills'];
+
+            rows.forEach((rowStr, offset) => {
+                if (!rowStr.trim()) return;
+                const targetIdx = startIdx + offset;
+                if (targetIdx < 3) {
+                    const key = keys[targetIdx];
+                    const el = document.getElementById(`off-ev-pcs-${sid}-${key}`);
+                    if (el) {
+                        el.value = rowStr.trim().replace(/\t/g, ' ');
+                        const myVal = parseFloat((skater?.pcs || {})[key] || 0);
+                        window.updateStats(sid, key, 'pcs', myVal > 0 ? myVal : '');
+                    }
+                }
+            });
+        }
+    });
+
+    window.saveAllNotations = async function() {
+        if (!db || !firebaseApi) {
+            alert("Supabase 尚未連線完成，請稍後再試。");
+            return;
+        }
+        const btn = document.getElementById('floating-save-btn');
+        btn.innerHTML = '⏳ 儲存中...';
+        btn.classList.add('opacity-75');
+
+        try {
+            await Promise.all(currentSkatersData.map(async (skater) => {
+                const sid = skater.id;
+                const parsedStn = parseInt(document.getElementById(`edit-skater-stn-${sid}`).value, 10);
+                
+                skater.stn = isNaN(parsedStn) ? document.getElementById(`edit-skater-stn-${sid}`).value : parsedStn;
+                skater.skater = document.getElementById(`edit-skater-name-${sid}`).value;
+                skater.noc = document.getElementById(`edit-skater-noc-${sid}`).value.toUpperCase();
+
+                let offElems = [];
+                const maxRows = Math.max((skater.elements || []).length, (skater.official_elements || []).length);
+                for (let idx = 0; idx < maxRows; idx++) {
+                    if (skater.elements[idx]) {
+                        const nameEl = document.getElementById(`name-${sid}-${idx}`);
+                        const infoEl = document.getElementById(`info-${sid}-${idx}`);
+                        if (nameEl) skater.elements[idx].name = nameEl.value;
+                        if (infoEl) skater.elements[idx].info = infoEl.value;
+                    }
+                    const offEvEl = document.getElementById(`off-ev-elem-${sid}-${idx}`);
+                    offElems.push(offEvEl ? offEvEl.value : ''); 
+                }
+
+                skater.official_stats = {
+                    elements: offElems,
+                    pcs: {
+                        composition: document.getElementById(`off-ev-pcs-${sid}-composition`)?.value || '',
+                        presentation: document.getElementById(`off-ev-pcs-${sid}-presentation`)?.value || '',
+                        skatingSkills: document.getElementById(`off-ev-pcs-${sid}-skatingSkills`)?.value || ''
+                    }
+                };
+                skater.judge_comparison = getJudgeComparisonForSave();
+                
+                // 使用 { merge: true } 無損儲存：同時保留使用者原始打分與官方 Protocol 資料
+                return firebaseApi.setDoc(firebaseApi.doc(db, "scores", sid), skater, { merge: true });
+            }));
+
+            alert('✅ 儲存成功！全場賽事與官方比對資料已更新至雲端。');
+            btn.innerHTML = '💾 儲存全場變更';
+            btn.classList.remove('opacity-75');
+        } catch (e) { 
+            console.error(e);
+            alert('儲存失敗，請確認網路連線！'); 
+            btn.innerHTML = '💾 儲存全場變更';
+            btn.classList.remove('opacity-75');
+        }
+    };
+
+    window.onload = initializeFirebase;
+</script>
+</body>
+</html>
