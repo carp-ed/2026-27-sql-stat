@@ -264,7 +264,7 @@
 
     async function initializeFirebase() {
         try {
-            const supabaseModule = await import("./supabaseClient.js?v=20261215");
+            const supabaseModule = await import("./supabaseClient.js?v=20261215a");
             const session = await supabaseModule.requireAuth();
             if (!session) throw new Error("Authentication required");
             db = {};
@@ -1406,7 +1406,7 @@
 
         } catch (error) {
             console.error("刪除失敗:", error);
-            alert("刪除失敗，請檢查網路連線或資料庫權限！");
+            alert(`刪除失敗！\n${error.message || "請檢查網路連線或資料庫權限。"}`);
             btn.innerHTML = "🗑️ Delete Event";
             btn.disabled = false;
         }
