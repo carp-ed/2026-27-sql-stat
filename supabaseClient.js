@@ -60,17 +60,39 @@ async function getLegacyRows(filters = []) {
   if (!entries?.length) return [];
 
   const entryIds = entries.map(entry => entry.entry_id);
-  const [elementsResult, pcsResult] = await Promise.all([
+  const [elementsResult, pcsResult, sessionsResult] = await Promise.all([
     supabase.from('official_elements').select('*').in('entry_id', entryIds).order('slot_index'),
-    supabase.from('official_pcs').select('*').in('entry_id', entryIds)
+    supabase.from('official_pcs').select('*').in('entry_id', entryIds),
+    supabase.from('judging_sessions').select('*').in('entry_id', entryIds).order('created_at', { ascending: false })
   ]);
   if (elementsResult.error) throw elementsResult.error;
   if (pcsResult.error) throw pcsResult.error;
+  if (sessionsResult.error) throw sessionsResult.error;
+
+  const sessions = sessionsResult.data || [];
+  const sessionIds = sessions.map(session => session.session_id);
+  const [sessionElementsResult, sessionPcsResult] = sessionIds.length
+    ? await Promise.all([
+        supabase.from('session_elements').select('*').in('session_id', sessionIds).order('slot_index'),
+        supabase.from('session_pcs').select('*').in('session_id', sessionIds)
+      ])
+    : [{ data: [] }, { data: [] }];
+  if (sessionElementsResult.error) throw sessionElementsResult.error;
+  if (sessionPcsResult.error) throw sessionPcsResult.error;
 
   return entries.map(entry => {
     const event = events.find(item => item.event_id === entry.event_id);
     const elements = (elementsResult.data || []).filter(item => item.entry_id === entry.entry_id);
     const pcs = (pcsResult.data || []).filter(item => item.entry_id === entry.entry_id);
+    const session = sessions.find(item => item.entry_id === entry.entry_id) || null;
+    const sessionElements = session
+      ? (sessionElementsResult.data || []).filter(item => item.session_id === session.session_id)
+      : [];
+    const sessionPcs = session
+      ? (sessionPcsResult.data || []).filter(item => item.session_id === session.session_id)
+      : [];
+    const notes = session?.pcs_notes && typeof session.pcs_notes === 'object' ? session.pcs_notes : {};
+
     return {
       id: String(entry.entry_id),
       data: () => ({
@@ -86,6 +108,12 @@ async function getLegacyRows(filters = []) {
         planned_elements: elements.map(item => item.element_name),
         planned_info: elements.map(item => item.info),
         planned_falls: elements.map(item => item.fall),
+        original_elements: elements.map(item => ({
+          id: item.slot_index,
+          name: item.element_name,
+          info: item.info,
+          fall: item.fall
+        })),
         official_elements: elements.map(item => ({
           num: item.slot_index,
           name: item.element_name,
@@ -96,7 +124,30 @@ async function getLegacyRows(filters = []) {
         official_pcs: Object.fromEntries(CATEGORIES.map(category => {
           const item = pcs.find(value => value.category === category);
           return [category, Object.values(item?.judges_scores || {}).map(Number)];
-        }))
+        })),
+        elements: sessionElements.map(item => ({
+          id: item.slot_index,
+          name: item.my_element_name,
+          info: item.my_info,
+          fall: item.my_fall,
+          goe: item.my_goe
+        })),
+        pcs: Object.fromEntries(CATEGORIES.map(category => {
+          const item = sessionPcs.find(value => value.category === category);
+          return [category, item ? Number(item.my_score) : 0];
+        })),
+        pcs_criteria: Object.fromEntries(CATEGORIES.map(category => {
+          const item = sessionPcs.find(value => value.category === category);
+          return [category, Array.isArray(item?.sub_scores) ? item.sub_scores : []];
+        })),
+        official_stats: notes.official_stats || {},
+        pcs_criteria_notes: notes.pcs_criteria_notes || {},
+        manual_flags: notes.manual_flags || [],
+        manual_notes: notes.manual_notes || [],
+        lack_info_flags: notes.lack_info_flags || [],
+        flag_notes: notes.flag_notes || {},
+        judge_comparison: notes.judge_comparison || null,
+        timestamp: session?.created_at || null
       })
     };
   });
@@ -123,12 +174,14 @@ async function setDoc(target, payload) {
   const officialPcs = typeof payload.official_pcs === 'number'
     ? payload.official_pcs
     : payload.official_pcs?.panel_score;
-  const updates = {
-    event_id: event.event_id,
-    stn: payload.stn === '' || payload.stn == null ? null : parseInt(payload.stn, 10),
-    skater_name: payload.skater || payload.name || entry?.skater_name,
-    noc: payload.noc || null
-  };
+  const updates = { event_id: event.event_id };
+  if (payload.stn !== undefined) {
+    updates.stn = payload.stn === '' || payload.stn == null ? null : parseInt(payload.stn, 10);
+  }
+  if (payload.skater !== undefined || payload.name !== undefined) {
+    updates.skater_name = payload.skater || payload.name || entry?.skater_name;
+  }
+  if (payload.noc !== undefined) updates.noc = payload.noc || null;
   if (payload.official_tss != null) updates.official_tss = payload.official_tss;
   if (payload.official_tes != null) updates.official_tes = payload.official_tes;
   if (Number.isFinite(Number(officialPcs))) updates.official_pcs = Number(officialPcs);
@@ -174,6 +227,85 @@ async function setDoc(target, payload) {
       .from('official_pcs')
       .upsert(rows, { onConflict: 'entry_id,category' });
     if (pcsError) throw pcsError;
+  }
+
+  if (
+    payload.elements
+    || payload.pcs
+    || payload.pcs_criteria
+    || payload.official_stats
+    || payload.pcs_criteria_notes
+    || payload.manual_flags
+    || payload.manual_notes
+    || payload.lack_info_flags
+    || payload.flag_notes
+    || payload.judge_comparison
+  ) {
+    const { data: existingSession } = await supabase
+      .from('judging_sessions')
+      .select('*')
+      .eq('entry_id', savedEntry.entry_id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    let session = payload._newSession ? null : existingSession;
+    const existingNotes = session?.pcs_notes && typeof session.pcs_notes === 'object'
+      ? session.pcs_notes
+      : {};
+    const notes = {
+      ...existingNotes,
+      ...(payload.official_stats !== undefined ? { official_stats: payload.official_stats } : {}),
+      ...(payload.pcs_criteria_notes !== undefined ? { pcs_criteria_notes: payload.pcs_criteria_notes } : {}),
+      ...(payload.manual_flags !== undefined ? { manual_flags: payload.manual_flags } : {}),
+      ...(payload.manual_notes !== undefined ? { manual_notes: payload.manual_notes } : {}),
+      ...(payload.lack_info_flags !== undefined ? { lack_info_flags: payload.lack_info_flags } : {}),
+      ...(payload.flag_notes !== undefined ? { flag_notes: payload.flag_notes } : {}),
+      ...(payload.judge_comparison !== undefined ? { judge_comparison: payload.judge_comparison } : {})
+    };
+
+    if (session) {
+      const { error: sessionError } = await supabase
+        .from('judging_sessions')
+        .update({ pcs_notes: notes, general_note: payload.general_note ?? session.general_note })
+        .eq('session_id', session.session_id);
+      if (sessionError) throw sessionError;
+    } else {
+      const { data, error: sessionError } = await supabase
+        .from('judging_sessions')
+        .insert({ entry_id: savedEntry.entry_id, session_type: 'PRACTICE', pcs_notes: notes })
+        .select('*')
+        .single();
+      if (sessionError) throw sessionError;
+      session = data;
+    }
+
+    if (Array.isArray(payload.elements)) {
+      const rows = payload.elements.slice(0, 16).map((item, index) => ({
+        session_id: session.session_id,
+        slot_index: index + 1,
+        my_element_name: item?.name || '',
+        my_info: item?.info || '',
+        my_fall: item?.fall === true,
+        my_goe: item?.goe == null ? null : Number(item.goe)
+      }));
+      const { error: sessionElementsError } = await supabase
+        .from('session_elements')
+        .upsert(rows, { onConflict: 'session_id,slot_index' });
+      if (sessionElementsError) throw sessionElementsError;
+    }
+
+    if (payload.pcs || payload.pcs_criteria) {
+      const rows = CATEGORIES.map(category => ({
+        session_id: session.session_id,
+        category,
+        my_score: Number(payload.pcs?.[category] || 0),
+        sub_scores: payload.pcs_criteria?.[category] || []
+      }));
+      const { error: sessionPcsError } = await supabase
+        .from('session_pcs')
+        .upsert(rows, { onConflict: 'session_id,category' });
+      if (sessionPcsError) throw sessionPcsError;
+    }
   }
   return { id: String(savedEntry.entry_id) };
 }
