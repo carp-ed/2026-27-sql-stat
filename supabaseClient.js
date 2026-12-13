@@ -163,13 +163,11 @@ async function getLegacyRows(filters = []) {
 }
 
 async function upsertEvent(name, factor = 1.33) {
-  const existing = await getEventByName(name);
-  if (existing) {
-    const { data, error } = await supabase.from('events').update({ pcs_factor: factor }).eq('event_id', existing.event_id).select('*').single();
-    if (error) throw error;
-    return data;
-  }
-  const { data, error } = await supabase.from('events').insert({ event_name: name, pcs_factor: factor }).select('*').single();
+  const { data, error } = await supabase
+    .from('events')
+    .upsert({ event_name: name, pcs_factor: factor }, { onConflict: 'event_name' })
+    .select('*')
+    .single();
   if (error) throw error;
   return data;
 }
@@ -197,6 +195,10 @@ async function setDoc(target, payload) {
 
   const stn = payload.stn === '' || payload.stn == null ? null : parseInt(payload.stn, 10);
   const name = payload.skater || payload.name;
+  const officialPcsValue = typeof payload.official_pcs === 'number'
+    ? payload.official_pcs
+    : payload.official_pcs?.panel_score;
+  const officialPcs = Number.isFinite(Number(officialPcsValue)) ? Number(officialPcsValue) : null;
   if (!name && !entry) throw new Error('skater name is required');
 
   if (!entry) {
@@ -208,7 +210,7 @@ async function setDoc(target, payload) {
       noc: payload.noc || null,
       official_tss: payload.official_tss ?? null,
       official_tes: payload.official_tes ?? null,
-      official_pcs: payload.official_pcs ?? null,
+      official_pcs: officialPcs,
       deductions: payload.deductions ?? 0
     }).select('*').single();
     if (error) throw error;
@@ -217,7 +219,7 @@ async function setDoc(target, payload) {
     const updates = { event_id: event.event_id, stn, skater_name: name || entry.skater_name, noc: payload.noc || null };
     if (payload.official_tss != null) updates.official_tss = payload.official_tss;
     if (payload.official_tes != null) updates.official_tes = payload.official_tes;
-    if (payload.official_pcs != null) updates.official_pcs = payload.official_pcs;
+    if (officialPcs != null) updates.official_pcs = officialPcs;
     if (payload.deductions != null) updates.deductions = payload.deductions;
     const { data, error } = await supabase.from('skater_entries').update(updates).eq('entry_id', entry.entry_id).select('*').single();
     if (error) throw error;
