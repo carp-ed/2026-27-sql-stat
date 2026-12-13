@@ -264,7 +264,7 @@
 
     async function initializeFirebase() {
         try {
-            const supabaseModule = await import("./supabaseClient.js");
+            const supabaseModule = await import("./supabaseClient.js?v=20261214");
             const session = await supabaseModule.requireAuth();
             if (!session) throw new Error("Authentication required");
             db = {};
