@@ -38,13 +38,14 @@
             <div class="text-center mb-8">
                 <div class="text-5xl mb-4">⛸️</div>
                 <h1 class="text-2xl font-black text-slate-800">賽事評分與分析系統</h1>
-                <p class="text-sm text-slate-500 mt-2">請使用 GitHub 帳號登入以進入系統</p>
+                <p class="text-sm text-slate-500 mt-2">請使用 Supabase Email 與密碼登入</p>
             </div>
-            <button onclick="handleLogin()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 rounded-lg shadow-md transition-colors text-lg flex items-center justify-center gap-3">
-                <span aria-hidden="true">●</span>
-                使用 GitHub 登入
-            </button>
-            <div id="login-error" class="text-red-500 text-sm font-bold text-center mt-4 hidden-view">❌ GitHub 登入失敗或尚未授權。</div>
+            <form id="login-form" class="space-y-4">
+                <input type="email" id="login-email" autocomplete="username" required class="w-full bg-slate-50 border border-slate-300 rounded-lg px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 text-lg" placeholder="Email">
+                <input type="password" id="login-password" autocomplete="current-password" required class="w-full bg-slate-50 border border-slate-300 rounded-lg px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 text-lg" placeholder="密碼">
+                <button type="submit" id="login-button" class="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold py-3 rounded-lg shadow-md transition-colors text-lg">登入系統</button>
+            </form>
+            <div id="login-error" role="alert" class="text-red-500 text-sm font-bold text-center mt-4 hidden-view"></div>
         </div>
     </div>
 
@@ -147,22 +148,39 @@
             }
         };
 
-        window.handleLogin = async function() {
+        document.getElementById('login-form').addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const email = document.getElementById('login-email').value.trim();
+            const password = document.getElementById('login-password').value;
+            const loginButton = document.getElementById('login-button');
+            loginButton.disabled = true;
+            loginButton.textContent = '登入中…';
+            errorMsg.classList.add('hidden-view');
+
             try {
-                const { error } = await supabase.auth.signInWithOAuth({
-                    provider: 'github',
-                    options: { redirectTo: window.location.href }
-                });
+                const { error } = await supabase.auth.signInWithPassword({ email, password });
                 if (error) throw error;
+                sessionStorage.setItem('portal_logged_in', 'true');
+                window.showMainMenu();
             } catch (error) {
                 console.error("登入失敗:", error);
+                errorMsg.textContent = `登入失敗：${error.message}`;
                 errorMsg.classList.remove('hidden-view');
+            } finally {
+                loginButton.disabled = false;
+                loginButton.textContent = '登入系統';
             }
-        }
+        });
 
-        window.handleLogout = function() {
-            supabase.auth.signOut();
+        window.handleLogout = async function() {
+            const { error } = await supabase.auth.signOut();
+            if (error) {
+                console.error('登出失敗:', error);
+                window.alert(`登出失敗：${error.message}`);
+                return;
+            }
             sessionStorage.removeItem('portal_logged_in');
+            document.getElementById('login-password').value = '';
             viewMainMenu.classList.add('hidden-view');
             viewDashboard.classList.add('hidden-view');
             viewLogin.classList.remove('hidden-view');
