@@ -38,11 +38,13 @@
             <div class="text-center mb-8">
                 <div class="text-5xl mb-4">⛸️</div>
                 <h1 class="text-2xl font-black text-slate-800">賽事評分與分析系統</h1>
-                <p class="text-sm text-slate-500 mt-2">請輸入管理員密碼以進入系統</p>
+                <p class="text-sm text-slate-500 mt-2">請使用 GitHub 帳號登入以進入系統</p>
             </div>
-            <input type="password" id="login-password" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 mb-6 text-center text-lg" placeholder="請輸入密碼" onkeydown="if(event.key === 'Enter') handleLogin()">
-            <button onclick="handleLogin()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg shadow-md transition-colors text-lg">登入系統 (Login)</button>
-            <div id="login-error" class="text-red-500 text-sm font-bold text-center mt-4 hidden-view">❌ 密碼錯誤，請重試！</div>
+            <button onclick="handleLogin()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 rounded-lg shadow-md transition-colors text-lg flex items-center justify-center gap-3">
+                <span aria-hidden="true">●</span>
+                使用 GitHub 登入
+            </button>
+            <div id="login-error" class="text-red-500 text-sm font-bold text-center mt-4 hidden-view">❌ GitHub 登入失敗或尚未授權。</div>
         </div>
     </div>
 
@@ -146,14 +148,12 @@
         };
 
         window.handleLogin = async function() {
-            const pwd = document.getElementById('login-password').value;
-            const email = 'admin@ivan.xiao';
             try {
-                const { error } = await supabase.auth.signInWithPassword({ email, password: pwd });
+                const { error } = await supabase.auth.signInWithOAuth({
+                    provider: 'github',
+                    options: { redirectTo: window.location.href }
+                });
                 if (error) throw error;
-                sessionStorage.setItem('portal_logged_in', 'true');
-                errorMsg.classList.add('hidden-view');
-                window.showMainMenu();
             } catch (error) {
                 console.error("登入失敗:", error);
                 errorMsg.classList.remove('hidden-view');
@@ -163,7 +163,6 @@
         window.handleLogout = function() {
             supabase.auth.signOut();
             sessionStorage.removeItem('portal_logged_in');
-            document.getElementById('login-password').value = '';
             viewMainMenu.classList.add('hidden-view');
             viewDashboard.classList.add('hidden-view');
             viewLogin.classList.remove('hidden-view');
