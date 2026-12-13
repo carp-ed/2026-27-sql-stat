@@ -130,10 +130,10 @@
     <!-- 底部固定操作列 (Action Bar) -->
     <div id="action-bar" class="fixed bottom-0 left-0 w-full bg-white/90 backdrop-blur-md border-t border-slate-200 p-4 flex justify-center gap-4 z-40 hidden shadow-[0_-10px_15px_-3px_rgba(0,0,0,0.05)] transition-transform translate-y-full">
         <div class="w-full max-w-5xl flex gap-4">
-            <button onclick="deleteEventFromFirebase()" id="delete-btn" class="px-8 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded-xl transition-colors border border-rose-200 hidden">
+            <button onclick="deleteEventFromSupabase()" id="delete-btn" class="px-8 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded-xl transition-colors border border-rose-200 hidden">
                 🗑️ Delete Event
             </button>
-            <button onclick="saveEventToFirebase()" id="save-db-btn" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xl py-4 rounded-xl shadow-lg transition-transform hover:scale-[1.01] uppercase tracking-wider">
+            <button onclick="saveEventToSupabase()" id="save-db-btn" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xl py-4 rounded-xl shadow-lg transition-transform hover:scale-[1.01] uppercase tracking-wider">
                 Save Roster Updates
             </button>
         </div>
@@ -264,7 +264,7 @@
 
     async function initializeFirebase() {
         try {
-            const supabaseModule = await import("./supabaseClient.js?v=20261214");
+            const supabaseModule = await import("./supabaseClient.js?v=20261215");
             const session = await supabaseModule.requireAuth();
             if (!session) throw new Error("Authentication required");
             db = {};
@@ -1225,7 +1225,7 @@
     // ==========================================
     // 💾 安全儲存 (支援無損合併 Official Scores)
     // ==========================================
-    window.saveEventToFirebase = async function() {
+    window.saveEventToSupabase = async function() {
         if (!db || !firebaseApi) {
             alert("Supabase is not available. Please check your login and network connection.");
             return;
@@ -1238,7 +1238,7 @@
         rememberPreferredFactor(factor);
 
         const btn = document.getElementById('save-db-btn');
-        btn.innerText = "SAVING TO FIRESTORE...";
+        btn.innerText = "SAVING TO SUPABASE...";
         btn.disabled = true;
 
         const forms = document.querySelectorAll('.skater-form-block');
@@ -1376,7 +1376,7 @@
     // ==========================================
 
 
-    window.deleteEventFromFirebase = async function() {
+    window.deleteEventFromSupabase = async function() {
         if (!db || !firebaseApi) {
             alert("Supabase is not available. Please check your login and network connection.");
             return;
@@ -1391,25 +1391,14 @@
         btn.disabled = true;
 
         try {
-            const q = firebaseApi.query(
-                firebaseApi.collection(db, "scores"),
-                firebaseApi.where("competition", "==", activeEventName)
-            );
-            const querySnapshot = await firebaseApi.getDocs(q);
-            
-            const deletePromises = [];
-            querySnapshot.forEach((document) => {
-                deletePromises.push(firebaseApi.deleteDoc(firebaseApi.doc(db, "scores", document.id)));
-            });
-            
-            await Promise.all(deletePromises);
-            
-            alert(`✅ 刪除成功！\n已清除該賽事的 ${deletePromises.length} 筆資料。`);
+            const deletedEventName = activeEventName;
+            await firebaseApi.deleteEvent(deletedEventName);
+
+            alert(`✅ 刪除成功！\n已清除賽事【${deletedEventName}】及其所有資料。`);
             
             btn.innerHTML = "🗑️ Delete Event";
             btn.disabled = false;
             
-            const deletedEventName = activeEventName;
             document.getElementById('event-search').value = '';
             setPanelState('empty');
             activeEventName = null;
