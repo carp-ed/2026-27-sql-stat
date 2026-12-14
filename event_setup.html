@@ -378,15 +378,15 @@
             const line = lines[i].trim().replace(/\s+/g, ' ');
             if (!line) continue;
 
-            // 相容原本的 3 碼 NOC，以及 AIN1、AIN2 等特殊編碼
-            const skaterMatch = line.match(/^(\d+)\s*([\p{L}\p{M}\p{N}.\-'\/()\s]+?)\s*((?:[^\s\d]{3}|AIN\d+))\s+(\d+)\s+[\d\.]+/iu);
+            // 相容 2-3 碼 NOC（例如 WA）、AIN1、AIN2 等特殊編碼
+            const skaterMatch = line.match(/^(\d+)\s*([\p{L}\p{M}\p{N}.\-'\/()\s]+?)(?:\s+((?:[^\s\d]{3}|AIN\d+))|([^\s\d]{2}))\s+(\d+)\s+[\d\.]+/iu);
             if (skaterMatch) {
                 if (currentSkater) skaters.push(currentSkater);
                 currentSkater = {
                     id: "",
-                    stn: parseInt(skaterMatch[4]),
+                    stn: parseInt(skaterMatch[5]),
                     skater: skaterMatch[2].trim(),
-                    noc: skaterMatch[3],
+                    noc: (skaterMatch[3] || skaterMatch[4]),
                     planned_elements: [],
                     planned_info: [],
                     planned_falls: [],
