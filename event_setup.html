@@ -1297,7 +1297,12 @@
                 if (typeof firebaseApi.renameEvent !== 'function') {
                     throw new Error("目前的 Supabase adapter 不支援賽事重新命名，請更新 supabaseClient.js。");
                 }
-                await firebaseApi.renameEvent(activeEventName, compName, factor);
+                const renameResult = await firebaseApi.renameEvent(activeEventName, compName, factor);
+                for (const form of formList) {
+                    const docId = form.getAttribute('data-doc-id');
+                    const replacementId = renameResult.entryIdMap?.[docId];
+                    if (replacementId) form.setAttribute('data-doc-id', replacementId);
+                }
                 removeGlobalEventSummary(activeEventName);
                 activeEventName = compName;
                 document.getElementById('event-search').value = compName;
