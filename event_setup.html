@@ -264,7 +264,7 @@
 
     async function initializeFirebase() {
         try {
-            const supabaseModule = await import("./supabaseClient.js?v=20261215a");
+            const supabaseModule = await import("./supabaseClient.js?v=20261215b");
             const session = await supabaseModule.requireAuth();
             if (!session) throw new Error("Authentication required");
             db = {};
@@ -1288,6 +1288,21 @@
         let addCount = 0;
 
         try {
+            if (activeEventName && activeEventName !== compName) {
+                if (!confirm(`確定將賽事名稱從「${activeEventName}」更正為「${compName}」嗎？\n所有選手及 Protocol 資料會保留並移到新名稱。`)) {
+                    btn.innerText = "SAVE ROSTER UPDATES";
+                    btn.disabled = false;
+                    return;
+                }
+                if (typeof firebaseApi.renameEvent !== 'function') {
+                    throw new Error("目前的 Supabase adapter 不支援賽事重新命名，請更新 supabaseClient.js。");
+                }
+                await firebaseApi.renameEvent(activeEventName, compName, factor);
+                removeGlobalEventSummary(activeEventName);
+                activeEventName = compName;
+                document.getElementById('event-search').value = compName;
+            }
+
             const needsExistingLookup = formList.some(form =>
                 !form.getAttribute('data-doc-id')
                 && form.querySelector('[id$="-name"]').value.trim()
