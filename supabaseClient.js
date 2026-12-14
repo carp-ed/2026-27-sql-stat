@@ -365,5 +365,37 @@ export const supabaseLegacy = {
 
     const { error } = await supabase.from('events').delete().eq('event_id', event.event_id);
     if (error) throw error;
+  },
+  async renameEvent(oldName, newName, factor) {
+    const oldNameTrimmed = String(oldName || '').trim();
+    const newNameTrimmed = String(newName || '').trim();
+    if (!oldNameTrimmed || !newNameTrimmed) throw new Error('Old and new event names are required.');
+    if (oldNameTrimmed === newNameTrimmed) {
+      await upsertEvent(newNameTrimmed, Number(factor) || 1.33);
+      return { oldName: oldNameTrimmed, newName: newNameTrimmed };
+    }
+
+    const { data: oldEvent, error: oldError } = await supabase
+      .from('events')
+      .select('event_id')
+      .eq('event_name', oldNameTrimmed)
+      .maybeSingle();
+    if (oldError) throw oldError;
+    if (!oldEvent) throw new Error(`Event not found: ${oldNameTrimmed}`);
+
+    const newEvent = await upsertEvent(newNameTrimmed, Number(factor) || 1.33);
+    const { error: moveError } = await supabase
+      .from('skater_entries')
+      .update({ event_id: newEvent.event_id })
+      .eq('event_id', oldEvent.event_id);
+    if (moveError) throw moveError;
+
+    const { error: deleteError } = await supabase
+      .from('events')
+      .delete()
+      .eq('event_id', oldEvent.event_id);
+    if (deleteError) throw deleteError;
+
+    return { oldName: oldNameTrimmed, newName: newNameTrimmed };
   }
 };
