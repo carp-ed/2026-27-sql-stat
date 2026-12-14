@@ -299,7 +299,7 @@
             for (const item of items) {
                 if (Math.abs(item.transform[5] - currentY) > 4) {
                     currentLine.sort((a, b) => a.transform[4] - b.transform[4]);
-                    lines.push(currentLine.map(i => i.str).join(" "));
+                    lines.push({ text: currentLine.map(i => i.str).join(" "), items: currentLine });
                     currentLine = [];
                     currentY = item.transform[5];
                 }
@@ -307,9 +307,25 @@
             }
             if (currentLine.length > 0) {
                 currentLine.sort((a, b) => a.transform[4] - b.transform[4]);
-                lines.push(currentLine.map(i => i.str).join(" "));
+                lines.push({ text: currentLine.map(i => i.str).join(" "), items: currentLine });
             }
-            fullText += lines.join("\n") + "\n";
+            let bonusColumnX = null;
+            const positionedLines = lines.map(line => {
+                if (/Executed Elements/i.test(line.text) && /\bRef\./i.test(line.text)) {
+                    const bonusItem = line.items.find(item => /^Bonus$/i.test(item.str.trim()));
+                    bonusColumnX = bonusItem ? bonusItem.transform[4] : null;
+                }
+
+                if (bonusColumnX !== null) {
+                    const bonusItem = line.items.find(item =>
+                        Math.abs(item.transform[4] - bonusColumnX) <= 18
+                        && /^1(?:\.00)?$/.test(item.str.trim())
+                    );
+                    if (bonusItem) return `${line.text} [BONUS]`;
+                }
+                return line.text;
+            });
+            fullText += positionedLines.join("\n") + "\n";
         }
         return fullText;
     }
@@ -323,8 +339,10 @@
         const normalizePlannedElement = (elementName) => elementName
             .split('+')
             .map(part => {
-                const elementSuffixMatch = part.match(/^(.*(?:Sp|Sq|Tw|Li|Ds))(.*)$/i);
-                return elementSuffixMatch ? elementSuffixMatch[1] : part;
+                const suffixMatch = part.match(/^(.*(?:Sp|Sq|Tw|Li|Ds))(?:.*)$/i);
+                if (suffixMatch) return suffixMatch[1];
+                const baseSuffixMatch = part.match(/^(.*(?:A|Lz|F|Lo|S|T))(?:qb|b)$/i);
+                return baseSuffixMatch ? baseSuffixMatch[1] : part;
             })
             .join('+');
 
@@ -335,17 +353,26 @@
             for (const token of tokens) {
                 if (/^\d+(?:\.\d+)?$/.test(token) || /^[-+]?\d/.test(token)) break;
 
-                const cleaned = token.replace(/,/g, '');
-                if (/^F$/i.test(cleaned)) continue;
-                if (!cleaned || !/^(?:<<|<|e|!|q|\*|V)+$/i.test(cleaned)) break;
-
-                info.push(...cleaned.match(/<<|<|e|!|q|\*|V/gi));
+                const parts = token.split(',').map(value => value.trim()).filter(Boolean);
+                for (const part of parts) {
+                    if (/^b$/i.test(part)) continue;
+                    if (/^F$/i.test(part)) continue;
+                    if (!/^(?:<<|<|e|!|q|\*|V)+$/i.test(part)) return info.join(', ');
+                    info.push(...part.match(/<<|<|e|!|q|\*|V/gi));
+                }
             }
 
             return info.join(', ');
         };
 
         const extractNumbers = (value) => (value.match(/-?\d+\.\d{2}|-?\d+(?![\d.])/g) || []).map(Number);
+        const extractElementScores = (value) => {
+            const scores = extractNumbers(value.replace(/x/g, ''));
+            if (value.includes('[BONUS]') && scores.length >= 4) {
+                scores.splice(scores.length - 2, 1);
+            }
+            return scores;
+        };
 
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i].trim().replace(/\s+/g, ' ');
@@ -375,13 +402,13 @@
             const elMatch = line.match(new RegExp(`^${expectedElNum}\\s*([A-Za-z0-9\\+\\*\\<\\>q\\!eV]+?)\\s+(.*)$`));
             if (elMatch) {
                 const elNum = expectedElNum;
-                const elName = elMatch[1];
+                const elName = normalizePlannedElement(elMatch[1]);
                 const hasFall = /(?:^|\s)F(?:\s|$)/.test(elMatch[2]);
-                const scores = extractNumbers(elMatch[2].replace(/x/g, ''));
+                const scores = extractElementScores(elMatch[2]);
 
                 const infoStr = extractProtocolInfo(elMatch[2]);
                 
-                currentSkater.planned_elements.push(normalizePlannedElement(elName));
+                currentSkater.planned_elements.push(elName);
                 currentSkater.planned_info.push(scores[0] === 0
                     ? [infoStr, 'NV'].filter(Boolean).join(', ')
                     : infoStr);
