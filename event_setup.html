@@ -402,7 +402,8 @@
             const elMatch = line.match(new RegExp(`^${expectedElNum}\\s*([A-Za-z0-9\\+\\*\\<\\>q\\!eV]+?)\\s+(.*)$`));
             if (elMatch) {
                 const elNum = expectedElNum;
-                const elName = normalizePlannedElement(elMatch[1]);
+                const officialElementName = elMatch[1];
+                const elName = normalizePlannedElement(officialElementName);
                 const hasFall = /(?:^|\s)F(?:\s|$)/.test(elMatch[2]);
                 const scores = extractElementScores(elMatch[2]);
 
@@ -417,7 +418,7 @@
                 if (scores.length >= 3) {
                     currentSkater.official_elements.push({
                         num: elNum,
-                        name: elName,
+                        name: officialElementName,
                         bv: scores[0],
                         goe: scores[1],
                         ref: scores[scores.length - 1],
@@ -1371,10 +1372,19 @@
                     planned_falls: fallsArray
                 };
 
-                // 依據 STN 找回對應的 PDF 官方成績 (若有)
-                const matchedLoaded = currentLoadedSkaters.find(s => Number(s.stn) === stnVal);
-                if (matchedLoaded && matchedLoaded.official_elements) {
-                    skaterObj.official_elements = matchedLoaded.official_elements;
+                const normalizedName = name.trim().toLocaleLowerCase();
+                const matchedLoaded = currentLoadedSkaters.find(s =>
+                    docId && String(s.id) === docId
+                ) || currentLoadedSkaters.find(s =>
+                    Number(s.stn) === stnVal
+                ) || currentLoadedSkaters.find(s =>
+                    String(s.skater || '').trim().toLocaleLowerCase() === normalizedName
+                );
+                if (Array.isArray(matchedLoaded?.official_elements)) {
+                    skaterObj.official_elements = matchedLoaded.official_elements.map(element => ({
+                        ...element,
+                        name: String(element.name ?? '')
+                    }));
                     skaterObj.official_pcs = matchedLoaded.official_pcs;
                 }
 
