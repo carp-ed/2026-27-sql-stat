@@ -372,7 +372,7 @@ export const supabaseLegacy = {
     if (!oldNameTrimmed || !newNameTrimmed) throw new Error('Old and new event names are required.');
     if (oldNameTrimmed === newNameTrimmed) {
       await upsertEvent(newNameTrimmed, Number(factor) || 1.33);
-      return { oldName: oldNameTrimmed, newName: newNameTrimmed };
+      return { oldName: oldNameTrimmed, newName: newNameTrimmed, entryIdMap: {} };
     }
 
     const { data: oldEvent, error: oldError } = await supabase
@@ -384,11 +384,102 @@ export const supabaseLegacy = {
     if (!oldEvent) throw new Error(`Event not found: ${oldNameTrimmed}`);
 
     const newEvent = await upsertEvent(newNameTrimmed, Number(factor) || 1.33);
-    const { error: moveError } = await supabase
+
+    const { data: sourceEntries, error: sourceEntriesError } = await supabase
       .from('skater_entries')
-      .update({ event_id: newEvent.event_id })
+      .select('*')
       .eq('event_id', oldEvent.event_id);
-    if (moveError) throw moveError;
+    if (sourceEntriesError) throw sourceEntriesError;
+
+    const { data: targetEntries, error: targetEntriesError } = await supabase
+      .from('skater_entries')
+      .select('*')
+      .eq('event_id', newEvent.event_id);
+    if (targetEntriesError) throw targetEntriesError;
+
+    const entryIdMap = {};
+    for (const source of sourceEntries || []) {
+      const target = source.stn == null
+        ? null
+        : (targetEntries || []).find(entry =>
+          entry.stn === source.stn && entry.skater_name === source.skater_name
+        );
+
+      if (!target) {
+        const { error: moveError } = await supabase
+          .from('skater_entries')
+          .update({ event_id: newEvent.event_id })
+          .eq('entry_id', source.entry_id);
+        if (moveError) throw moveError;
+        entryIdMap[String(source.entry_id)] = String(source.entry_id);
+        continue;
+      }
+
+      const { data: sourceElements, error: sourceElementsError } = await supabase
+        .from('official_elements')
+        .select('*')
+        .eq('entry_id', source.entry_id);
+      if (sourceElementsError) throw sourceElementsError;
+      if (sourceElements?.length) {
+        const rows = sourceElements.map(row => ({
+          entry_id: target.entry_id,
+          slot_index: row.slot_index,
+          element_name: row.element_name,
+          info: row.info,
+          fall: row.fall,
+          base_value: row.base_value,
+          panel_goe: row.panel_goe,
+          judges_goe: row.judges_goe
+        }));
+        const { error } = await supabase
+          .from('official_elements')
+          .upsert(rows, { onConflict: 'entry_id,slot_index' });
+        if (error) throw error;
+      }
+
+      const { data: sourcePcs, error: sourcePcsError } = await supabase
+        .from('official_pcs')
+        .select('*')
+        .eq('entry_id', source.entry_id);
+      if (sourcePcsError) throw sourcePcsError;
+      if (sourcePcs?.length) {
+        const rows = sourcePcs.map(row => ({
+          entry_id: target.entry_id,
+          category: row.category,
+          panel_score: row.panel_score,
+          judges_scores: row.judges_scores
+        }));
+        const { error } = await supabase
+          .from('official_pcs')
+          .upsert(rows, { onConflict: 'entry_id,category' });
+        if (error) throw error;
+      }
+
+      const { error: sessionsError } = await supabase
+        .from('judging_sessions')
+        .update({ entry_id: target.entry_id })
+        .eq('entry_id', source.entry_id);
+      if (sessionsError) throw sessionsError;
+
+      const { error: targetUpdateError } = await supabase
+        .from('skater_entries')
+        .update({
+          noc: source.noc || target.noc,
+          official_tss: target.official_tss ?? source.official_tss,
+          official_tes: target.official_tes ?? source.official_tes,
+          official_pcs: target.official_pcs ?? source.official_pcs,
+          deductions: target.deductions ?? source.deductions
+        })
+        .eq('entry_id', target.entry_id);
+      if (targetUpdateError) throw targetUpdateError;
+
+      const { error: deleteEntryError } = await supabase
+        .from('skater_entries')
+        .delete()
+        .eq('entry_id', source.entry_id);
+      if (deleteEntryError) throw deleteEntryError;
+      entryIdMap[String(source.entry_id)] = String(target.entry_id);
+    }
 
     const { error: deleteError } = await supabase
       .from('events')
@@ -396,6 +487,6 @@ export const supabaseLegacy = {
       .eq('event_id', oldEvent.event_id);
     if (deleteError) throw deleteError;
 
-    return { oldName: oldNameTrimmed, newName: newNameTrimmed };
+    return { oldName: oldNameTrimmed, newName: newNameTrimmed, entryIdMap };
   }
 };
