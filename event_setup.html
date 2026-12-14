@@ -341,7 +341,7 @@
             .map(part => {
                 const suffixMatch = part.match(/^(.*(?:Sp|Sq|Tw|Li|Ds))(?:.*)$/i);
                 if (suffixMatch) return suffixMatch[1];
-                const baseSuffixMatch = part.match(/^(.*(?:A|Lz|F|Lo|S|T))(?:qb|b)$/i);
+                const baseSuffixMatch = part.match(/^(.*(?:A|Lz|F|Lo|S|T)(?:q|<<|<|!|e|\*)*)b$/i);
                 return baseSuffixMatch ? baseSuffixMatch[1] : part;
             })
             .join('+');
