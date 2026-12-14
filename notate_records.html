@@ -5,9 +5,6 @@
   <title>技術台審核與裁判校準 (Tech Panel Notation)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-  <!-- 引入 PDF.js 核心解碼引擎 (支援 Live Stream 事後補傳 Protocol 對答案) -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
   <style>
     body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
     .hide-scrollbar::-webkit-scrollbar { display: none; }
@@ -28,16 +25,6 @@
 </head>
 <body class="p-6 h-screen flex flex-col box-border relative">
 
-  <!-- 全螢幕 PDF 解析遮罩 -->
-  <div id="loading-overlay" class="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[200] hidden flex-col items-center justify-center text-white">
-    <svg class="animate-spin h-14 w-14 text-purple-400 mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-      <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-    </svg>
-    <h2 class="text-xl font-black tracking-widest uppercase mb-1">Parsing ISU Protocol...</h2>
-    <p class="text-slate-300 text-sm font-bold" id="loading-msg">Aligning judges' details</p>
-  </div>
-
   <!-- 浮動儲存按鈕 -->
   <button id="floating-save-btn" onclick="saveAllNotations()" class="fixed bottom-8 right-8 bg-emerald-600 text-white px-8 py-4 rounded-full font-black shadow-2xl hover:bg-emerald-700 transition-transform active:scale-95 flex items-center gap-2 z-50 text-lg" style="display: none;">
       💾 儲存全場變更
@@ -50,9 +37,9 @@
       <div>
         <h1 class="text-xl font-black text-purple-900 tracking-wide">Tech Panel Notation & Calibration</h1>
         <div class="flex items-center gap-2 mt-0.5">
-          <select id="comp-selector" onchange="onSelectCompetition(this.value)" class="text-xs font-bold bg-slate-100 border border-slate-300 rounded px-2.5 py-1 text-slate-700 outline-none focus:border-purple-500">
-            <option value="">-- 選擇或等待主選單切換賽事 --</option>
-          </select>
+          <span id="comp-selector" class="text-xs font-bold bg-slate-100 border border-slate-300 rounded px-2.5 py-1 text-slate-700">
+            等待主選單選擇賽事
+          </span>
           <span id="protocol-status-badge" class="hidden text-[11px] font-black px-2.5 py-0.5 rounded-full"></span>
         </div>
       </div>
@@ -62,12 +49,6 @@
       <!-- 情境 1：已預載 Protocol 的一鍵比對 -->
       <button id="btn-one-click-compare" onclick="applyAllOfficialProtocol()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2 rounded-lg shadow-sm transition-all flex items-center gap-1.5 text-sm">
         <span>⚡ 一鍵帶入官方成績</span>
-      </button>
-
-      <!-- 情境 2：Live Stream 事後補傳 Protocol PDF -->
-      <input type="file" id="notate-pdf-upload" accept="application/pdf" class="hidden" onchange="handleNotatePDFUpload(event)">
-      <button onclick="document.getElementById('notate-pdf-upload').click()" class="bg-rose-600 hover:bg-rose-700 text-white font-bold px-4 py-2 rounded-lg shadow-sm transition-all flex items-center gap-1.5 text-sm">
-        <span>📄 上傳 Protocol (PDF)</span>
       </button>
 
       <label class="flex items-center gap-2 bg-purple-50 border border-purple-200 rounded-lg px-3 py-2 text-sm font-bold text-purple-800">
@@ -113,7 +94,7 @@
   <div class="flex-1 overflow-hidden w-full relative">
     <div id="right-content-container" class="w-full hide-scrollbar overflow-y-auto h-full pr-1 pb-32">
       <div id="intro-banner" class="bg-white p-8 rounded-xl shadow border border-slate-200 text-center text-slate-500 font-medium text-lg max-w-2xl mx-auto mt-16">
-        👆 請從上方選單或主選單「Global Event Select」選擇一場賽事，以開始一鍵比對或匯入 Protocol PDF
+      👆 請從主選單「Global Event Select」選擇一場賽事，以開始官方成績比對
       </div>
       <div id="batch-container" class="space-y-8 w-full" style="display: none;"></div>
     </div>
@@ -411,7 +392,7 @@
             totalApplied += applyOfficialToSkater(skater, true);
         });
         if (totalApplied === 0) {
-            alert("⚠️ 目前這場賽事尚未綁定官方 Protocol 資料。\n\n如果是 Live Stream 實戰，請點擊右上方【📄 上傳 Protocol (PDF)】直接匯入對答案！");
+            alert("⚠️ 目前這場賽事尚未綁定官方 Protocol 資料。\n\n請先到 Event Setup 上傳並確認該賽事的 Protocol PDF。");
         } else {
             recalcEventSummary();
         }
@@ -422,109 +403,9 @@
         if (!skater) return;
         const count = applyOfficialToSkater(skater, true);
         if (count === 0) {
-            alert("此選手尚未綁定官方 Protocol 成績，請先上傳 Protocol PDF。");
+            alert("此選手尚未綁定官方 Protocol 成績，請先到 Event Setup 上傳並確認 Protocol PDF。");
         }
     };
-
-    // ==========================================
-    // 🧠 模式二：Live Stream 事後補傳 PDF 解析引擎
-    // ==========================================
-    async function extractTextFromPDF(arrayBuffer) {
-        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-        let fullText = "";
-        
-        for (let i = 1; i <= pdf.numPages; i++) {
-            const page = await pdf.getPage(i);
-            const content = await page.getTextContent();
-            const items = content.items;
-
-            items.sort((a, b) => b.transform[5] - a.transform[5]);
-
-            const lines = [];
-            let currentLine = [];
-            let currentY = items.length > 0 ? items[0].transform[5] : 0;
-
-            for (const item of items) {
-                if (Math.abs(item.transform[5] - currentY) > 4) {
-                    currentLine.sort((a, b) => a.transform[4] - b.transform[4]);
-                    lines.push(currentLine.map(i => i.str).join(" "));
-                    currentLine = [];
-                    currentY = item.transform[5];
-                }
-                currentLine.push(item);
-            }
-            if (currentLine.length > 0) {
-                currentLine.sort((a, b) => a.transform[4] - b.transform[4]);
-                lines.push(currentLine.map(i => i.str).join(" "));
-            }
-            fullText += lines.join("\n") + "\n";
-        }
-        return fullText;
-    }
-
-    function parseISUProtocol(text) {
-        const lines = text.split('\n');
-        const skaters = [];
-        let currentSkater = null;
-
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i].trim().replace(/\s+/g, ' ');
-            if (!line) continue;
-
-            const skaterMatch = line.match(/^(\d+)\s+([\p{L}\p{N}\-\/\s']+?)\s+([^\s\d]{3}\d?)\s+(\d+)\s+[\d\.]+/u);
-            if (skaterMatch) {
-                if (currentSkater) skaters.push(currentSkater);
-                currentSkater = {
-                    stn: parseInt(skaterMatch[4], 10),
-                    skater: skaterMatch[2].trim(),
-                    noc: skaterMatch[3],
-                    official_elements: [],
-                    official_pcs: { composition: [], presentation: [], skatingSkills: [] }
-                };
-                continue;
-            }
-
-            if (!currentSkater) continue;
-
-            const elMatch = line.match(/^(\d+)\s+([A-Za-z0-9\+\*\<\>q\!eV]+)\s+(.*)$/);
-            if (elMatch) {
-                const elNum = parseInt(elMatch[1], 10);
-                const elName = elMatch[2];
-                const scoresStr = elMatch[3].replace(/x/g, '').trim();
-                const scores = scoresStr.split(/\s+/).map(Number).filter(n => !isNaN(n));
-
-                if (scores.length >= 3) {
-                    currentSkater.official_elements.push({
-                        num: elNum,
-                        name: elName,
-                        bv: scores[0],
-                        goe: scores[1],
-                        ref: scores[scores.length - 1],
-                        judges: scores.slice(2, scores.length - 1)
-                    });
-                }
-                continue;
-            }
-
-            const pcsMatch = line.match(/^(Composition|Presentation|Skating Skills)\s+[\d\.]+\s+(.*)$/);
-            if (pcsMatch) {
-                const category = pcsMatch[1];
-                const scores = pcsMatch[2].trim().split(/\s+/).map(Number).filter(n => !isNaN(n));
-                if (scores.length >= 1) {
-                    const judges = scores.slice(0, scores.length - 1);
-                    if (category === 'Composition') currentSkater.official_pcs.composition = judges;
-                    if (category === 'Presentation') currentSkater.official_pcs.presentation = judges;
-                    if (category === 'Skating Skills') currentSkater.official_pcs.skatingSkills = judges;
-                }
-            }
-        }
-        if (currentSkater) skaters.push(currentSkater);
-        return skaters;
-    }
-
-    function normalizeName(name) {
-        return String(name || '').toLowerCase().replace(/[^a-z\p{L}]/gu, '');
-    }
 
     function hydrateElementsFromPlan(skater) {
         const plannedElements = Array.isArray(skater.planned_elements)
@@ -551,60 +432,6 @@
             };
         });
     }
-
-    window.handleNotatePDFUpload = async function(event) {
-        const file = event.target.files[0];
-        if (!file) return;
-
-        if (currentSkatersData.length === 0) {
-            alert("請先在上方選擇一場賽事，再上傳該場賽事的 Protocol PDF！");
-            event.target.value = '';
-            return;
-        }
-
-        document.getElementById('loading-overlay').style.display = 'flex';
-        document.getElementById('loading-msg').innerText = 'Extracting judges details from PDF...';
-
-        try {
-            const arrayBuffer = await file.arrayBuffer();
-            const rawText = await extractTextFromPDF(arrayBuffer);
-            const parsedSkaters = parseISUProtocol(rawText);
-
-            if (parsedSkaters.length === 0) throw new Error("無法在 PDF 中辨識出選手成績表。");
-
-            let matchedCount = 0;
-
-            parsedSkaters.forEach(parsed => {
-                // 優先以出場序 (STN) 配對，次要以正規化姓名配對
-                let target = currentSkatersData.find(s => parseInt(s.stn, 10) === parsed.stn);
-                if (!target) {
-                    const pNorm = normalizeName(parsed.skater);
-                    target = currentSkatersData.find(s => normalizeName(s.skater) === pNorm);
-                }
-
-                if (target) {
-                    target.official_elements = parsed.official_elements;
-                    target.official_pcs = parsed.official_pcs;
-                    matchedCount++;
-                }
-            });
-
-            if (matchedCount === 0) {
-                throw new Error("PDF 中的選手無法與目前賽事的 STN 或姓名配對。");
-            }
-
-            // 重新渲染並自動展開官方對照，完整保留使用者的 live elements 與 pcs
-            renderBatchNotate(currentSkatersData, true);
-
-            alert(`✅ Protocol PDF 解析完成！\n\n成功配對 ${matchedCount} 位選手並填入官方裁判給分（您的直播打分已完整保留）。\n記得點擊右下角【💾 儲存全場變更】將官方解答一併存入雲端！`);
-        } catch (err) {
-            console.error(err);
-            alert("PDF 解析失敗：" + err.message);
-        } finally {
-            document.getElementById('loading-overlay').style.display = 'none';
-            event.target.value = '';
-        }
-    };
 
     // ==========================================
     // ✍️ UI 互動與資料讀寫
@@ -641,13 +468,6 @@
         }
     };
 
-    window.onSelectCompetition = function(compName) {
-        if (!compName) return;
-        activeCompName = compName;
-        window.sessionStorage.setItem('ISU_ACTIVE_COMP_NAME', compName);
-        renderBatchNotate(groupedByComp[compName] || []);
-    };
-
     async function loadCompetition(compName) {
         if (!db || !firebaseApi || !compName) return;
         activeLoadComp = compName;
@@ -679,8 +499,7 @@
 
     function renderLoadedCompetition(compName) {
         const selector = document.getElementById('comp-selector');
-        selector.replaceChildren(new Option(`-- ${compName} --`, compName));
-        selector.value = compName;
+        selector.textContent = compName;
         activeCompName = compName;
         window.sessionStorage.setItem('ISU_ACTIVE_COMP_NAME', compName);
         renderBatchNotate(groupedByComp[compName]);
@@ -692,7 +511,7 @@
             const selectedComp = event.data.comp;
             activeCompName = selectedComp;
             const selector = document.getElementById('comp-selector');
-            if (selector) selector.value = selectedComp;
+            if (selector) selector.textContent = selectedComp;
 
             document.getElementById('intro-banner').innerText = "資料載入中，請稍候...";
             loadCompetition(selectedComp);
@@ -735,7 +554,7 @@
             compareButton.classList.remove('opacity-50', 'cursor-not-allowed');
         } else {
             statusBadge.className = 'text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700';
-            statusBadge.innerText = '⏳ 尚未匯入官方 Protocol (可上傳 PDF 對答案)';
+            statusBadge.innerText = '⏳ 尚未匯入官方 Protocol（請使用 Event Setup）';
             compareButton.disabled = true;
             compareButton.classList.add('opacity-50', 'cursor-not-allowed');
         }
@@ -874,7 +693,7 @@
             `;
             container.appendChild(skaterCard);
 
-            // 若已有儲存過的 official_stats 先計算；若無且開啟自動帶入（如剛上傳 PDF），則自動填入官方成績
+            // 若已有儲存過的 official_stats 先計算；否則維持目前的 live 成績不變
             if (autoFillOfficial && skaterHasOfficial) {
                 applyOfficialToSkater(data, true);
             } else {
