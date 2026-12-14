@@ -37,9 +37,9 @@
       <div>
         <h1 class="text-xl font-black text-purple-900 tracking-wide">Tech Panel Notation & Calibration</h1>
         <div class="flex items-center gap-2 mt-0.5">
-          <span id="comp-selector" class="text-xs font-bold bg-slate-100 border border-slate-300 rounded px-2.5 py-1 text-slate-700">
-            等待主選單選擇賽事
-          </span>
+          <select id="protocol-event-selector" onchange="onSelectProtocolEvent(this.value)" class="text-xs font-bold bg-slate-100 border border-slate-300 rounded px-2.5 py-1 text-slate-700 outline-none focus:border-purple-500">
+            <option value="">選擇 Event Setup 匯入的 Protocol...</option>
+          </select>
           <span id="protocol-status-badge" class="hidden text-[11px] font-black px-2.5 py-0.5 rounded-full"></span>
         </div>
       </div>
@@ -94,7 +94,7 @@
   <div class="flex-1 overflow-hidden w-full relative">
     <div id="right-content-container" class="w-full hide-scrollbar overflow-y-auto h-full pr-1 pb-32">
       <div id="intro-banner" class="bg-white p-8 rounded-xl shadow border border-slate-200 text-center text-slate-500 font-medium text-lg max-w-2xl mx-auto mt-16">
-      👆 請從主選單「Global Event Select」選擇一場賽事，以開始官方成績比對
+      👆 請從上方 Protocol 選單或主選單「Global Event Select」選擇賽事，以開始官方成績比對
       </div>
       <div id="batch-container" class="space-y-8 w-full" style="display: none;"></div>
     </div>
@@ -206,13 +206,14 @@
 
     async function initializeFirebase() {
         try {
-            const supabaseModule = await import("./supabaseClient.js?v=20261214a");
+            const supabaseModule = await import("./supabaseClient.js?v=20261215b");
             const session = await supabaseModule.requireAuth();
             if (!session) throw new Error("Authentication required");
             db = {};
             firebaseApi = supabaseModule.supabaseLegacy;
             const savedComp = activeLoadComp || window.sessionStorage.getItem('ISU_ACTIVE_COMP_NAME');
             if (savedComp) await loadCompetition(savedComp);
+            await refreshProtocolEventOptions();
         } catch (error) {
             console.error("Firebase 初始化失敗:", error);
             document.getElementById('intro-banner').innerText = "Supabase 連線失敗，請檢查登入或資料庫權限。";
@@ -497,9 +498,43 @@
         }
     }
 
+    async function refreshProtocolEventOptions() {
+        if (!db || !firebaseApi) return;
+        const selector = document.getElementById('protocol-event-selector');
+        if (!selector) return;
+
+        try {
+            const snapshot = await firebaseApi.getDocs(firebaseApi.collection(db, "scores"));
+            const protocolEvents = new Map();
+            snapshot.forEach(docSnap => {
+                const data = docSnap.data();
+                if (!data.competition) return;
+                const hasOfficial = Array.isArray(data.official_elements)
+                    ? data.official_elements.length > 0
+                    : false;
+                if (hasOfficial) protocolEvents.set(data.competition, true);
+            });
+
+            const names = Array.from(protocolEvents.keys()).sort((a, b) => a.localeCompare(b));
+            selector.replaceChildren(new Option('選擇 Event Setup 匯入的 Protocol...', ''));
+            names.forEach(name => selector.appendChild(new Option(name, name)));
+            if (activeCompName && names.includes(activeCompName)) selector.value = activeCompName;
+        } catch (error) {
+            console.error("無法載入 Protocol 賽事清單:", error);
+        }
+    }
+
+    window.onSelectProtocolEvent = function(compName) {
+        if (!compName) return;
+        window.sessionStorage.setItem('ISU_ACTIVE_COMP_NAME', compName);
+        activeCompName = compName;
+        document.getElementById('intro-banner').innerText = "資料載入中，請稍候...";
+        loadCompetition(compName);
+    };
+
     function renderLoadedCompetition(compName) {
-        const selector = document.getElementById('comp-selector');
-        selector.textContent = compName;
+        const selector = document.getElementById('protocol-event-selector');
+        if (selector) selector.value = compName;
         activeCompName = compName;
         window.sessionStorage.setItem('ISU_ACTIVE_COMP_NAME', compName);
         renderBatchNotate(groupedByComp[compName]);
@@ -510,8 +545,8 @@
         if (event.data && event.data.type === 'GLOBAL_COMP_SELECTED') {
             const selectedComp = event.data.comp;
             activeCompName = selectedComp;
-            const selector = document.getElementById('comp-selector');
-            if (selector) selector.textContent = selectedComp;
+            const selector = document.getElementById('protocol-event-selector');
+            if (selector) selector.value = selectedComp;
 
             document.getElementById('intro-banner').innerText = "資料載入中，請稍候...";
             loadCompetition(selectedComp);
