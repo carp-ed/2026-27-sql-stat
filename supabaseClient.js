@@ -154,10 +154,15 @@ async function getLegacyRows(filters = []) {
 }
 
 async function setDoc(target, payload) {
+  const entryId = Number(target?.id);
+  if (!Number.isInteger(entryId) || entryId <= 0) {
+    throw new Error('Invalid skater entry id. Use addDoc for a new skater.');
+  }
+
   const { data: entry, error: entryError } = await supabase
     .from('skater_entries')
     .select('*')
-    .eq('entry_id', Number(target.id))
+    .eq('entry_id', entryId)
     .maybeSingle();
   if (entryError) throw entryError;
 
@@ -190,7 +195,7 @@ async function setDoc(target, payload) {
   const { data: savedEntry, error } = await supabase
     .from('skater_entries')
     .update(updates)
-    .eq('entry_id', Number(target.id))
+    .eq('entry_id', entryId)
     .select('*')
     .single();
   if (error) throw error;
@@ -334,10 +339,11 @@ export const supabaseLegacy = {
   },
   async addDoc(_target, payload) {
     const event = await upsertEvent(payload.competition, Number(payload.factor) || 1.33);
+    const stn = payload.stn === '' || payload.stn == null ? null : parseInt(payload.stn, 10);
     const { data, error } = await supabase.from('skater_entries').insert({
       event_id: event.event_id,
-      stn: payload.stn === '' || payload.stn == null ? null : parseInt(payload.stn, 10),
-      skater_name: payload.skater,
+      stn,
+      skater_name: payload.skater || `TBD_STN${stn ?? 'UNKNOWN'}`,
       noc: payload.noc || null
     }).select('*').single();
     if (error) throw error;
