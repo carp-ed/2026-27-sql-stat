@@ -56,12 +56,12 @@
         </div>
 
         <div class="flex items-center gap-3">
-            <input type="file" id="pdf-upload" accept="application/pdf" class="hidden" onchange="handlePDFUpload(event)">
+            <input type="file" id="pdf-upload" accept="application/pdf" multiple class="hidden" onchange="handlePDFUpload(event)">
             <button onclick="openProtocolImport()" class="bg-rose-600 hover:bg-rose-700 text-white font-black py-2 px-5 rounded-lg shadow-md hover:shadow-lg transition-all flex items-center gap-2">
                 <span>📄 IMPORT PROTOCOLS</span>
             </button>
             <button onclick="document.getElementById('pdf-upload').click()" class="bg-white hover:bg-slate-50 text-slate-700 font-bold py-2 px-4 rounded-lg border border-slate-300 transition-all">
-                Upload PDF
+                Upload PDFs
             </button>
             <button onclick="createNewEvent()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-5 rounded-lg shadow-md hover:shadow-lg transition-all flex items-center gap-2">
                 <span>+ NEW EVENT</span>
@@ -471,7 +471,7 @@
             row.className = `flex items-center gap-3 rounded-xl border border-slate-200 p-3 ${index === protocolQueueIndex ? 'ring-2 ring-indigo-200' : ''}`;
             row.innerHTML = `
                 <span class="text-xs font-black text-slate-400 w-6">${index + 1}</span>
-                <span class="flex-1 truncate text-sm font-semibold text-slate-700" title="${item.url.replace(/"/g, '&quot;')}">${item.url.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>
+                <span class="flex-1 truncate text-sm font-semibold text-slate-700" title="${item.label.replace(/"/g, '&quot;')}">${item.label.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>
                 <span class="text-[10px] font-black uppercase tracking-wider rounded-full px-2 py-1 ${statusClasses[item.status]}">${item.status}</span>
             `;
             list.appendChild(row);
@@ -490,7 +490,11 @@
         }
 
         error.classList.add('hidden');
-        protocolQueue = urls.map(url => ({ url, status: 'pending', error: '' }));
+        protocolQueue = urls.map(url => ({ kind: 'url', url, label: url, status: 'pending', error: '' }));
+        beginProtocolQueue();
+    };
+
+    function beginProtocolQueue() {
         protocolQueueIndex = 0;
         protocolQueueActive = true;
         protocolQueueRosterCache.clear();
@@ -500,7 +504,7 @@
         document.getElementById('start-queue-btn').textContent = 'Queue Running...';
         closeProtocolImport(true);
         processNextProtocolQueueItem();
-    };
+    }
 
     async function processNextProtocolQueueItem() {
         if (!protocolQueueActive) return;
@@ -514,18 +518,31 @@
         item.status = 'parsing';
         renderProtocolQueue();
         document.getElementById('loading-overlay').style.display = 'flex';
-        document.getElementById('loading-msg').innerText = `Fetching queue item ${protocolQueueIndex + 1} of ${protocolQueue.length}...`;
+        document.getElementById('loading-msg').innerText =
+            `${item.kind === 'file' ? 'Reading' : 'Fetching'} queue item ${protocolQueueIndex + 1} of ${protocolQueue.length}...`;
 
         let shouldContinueAfterFailure = false;
         try {
-            const blob = await fetchProtocolPDF(item.url);
-            await reviewPDFData(await blob.arrayBuffer(), item.url, { queueItem: item, sourceUrl: item.url });
+            if (item.kind === 'file') {
+                item.objectUrl = URL.createObjectURL(item.file);
+                await reviewPDFData(await item.file.arrayBuffer(), item.file.name, {
+                    queueItem: item,
+                    objectUrl: item.objectUrl
+                });
+            } else {
+                const blob = await fetchProtocolPDF(item.url);
+                await reviewPDFData(await blob.arrayBuffer(), item.url, { queueItem: item, sourceUrl: item.url });
+            }
         } catch (error) {
             console.error(error);
             item.status = 'failed';
             item.error = error.message;
             renderProtocolQueue();
             alert(`無法解析第 ${protocolQueueIndex + 1} 筆 PDF：\n${error.message}`);
+            if (item.objectUrl) {
+                URL.revokeObjectURL(item.objectUrl);
+                item.objectUrl = null;
+            }
             shouldContinueAfterFailure = true;
         } finally {
             document.getElementById('loading-overlay').style.display = 'none';
@@ -635,32 +652,26 @@
     }
 
     window.handlePDFUpload = async function(event) {
-        const file = event.target.files[0];
-        if (!file) return;
+        const files = Array.from(event.target.files || []);
+        if (files.length === 0) return;
 
-        if (file.type && file.type !== 'application/pdf') {
-            alert("Please select a PDF file.");
+        const invalidFiles = files.filter(file => file.type && file.type !== 'application/pdf');
+        if (invalidFiles.length > 0) {
+            alert("Please select PDF files only.");
             event.target.value = '';
             return;
         }
 
-        document.getElementById('loading-overlay').style.display = 'flex';
-        document.getElementById('loading-msg').innerText = 'Reading file...';
-
-        let objectUrl = null;
-        try {
-            objectUrl = URL.createObjectURL(file);
-            await reviewPDFData(await file.arrayBuffer(), file.name, { objectUrl });
-        } catch (error) {
-            console.error(error);
-            if (objectUrl && pendingPDFImport?.objectUrl !== objectUrl) {
-                URL.revokeObjectURL(objectUrl);
-            }
-            alert("解析 PDF 失敗！請確保上傳的是 ISU 官方標準 Protocol 檔案。\n錯誤: " + error.message);
-        } finally {
-            document.getElementById('loading-overlay').style.display = 'none';
-            event.target.value = '';
-        }
+        protocolQueue = files.map(file => ({
+            kind: 'file',
+            file,
+            label: file.name,
+            status: 'pending',
+            error: ''
+        }));
+        renderProtocolQueue();
+        beginProtocolQueue();
+        event.target.value = '';
     };
 
     function closePDFReview(advanceQueue) {
@@ -671,6 +682,9 @@
             }
         }
         if (pendingPDFImport?.objectUrl) URL.revokeObjectURL(pendingPDFImport.objectUrl);
+        if (pendingPDFImport?.queueItem?.objectUrl) {
+            pendingPDFImport.queueItem.objectUrl = null;
+        }
         pendingPDFImport = null;
         document.getElementById('pdf-preview').removeAttribute('src');
         document.getElementById('pdf-preview').classList.add('hidden');
