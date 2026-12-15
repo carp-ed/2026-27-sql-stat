@@ -156,7 +156,11 @@
         return Number.isFinite(score) ? score : null;
     }
 
-    function formatJudgeScore(score) {
+    function formatGoeScore(score) {
+        return score === null || !Number.isFinite(Number(score)) ? '-' : String(Math.trunc(Number(score)));
+    }
+
+    function formatPcsScore(score) {
         return score === null ? '-' : score.toFixed(2);
     }
 
@@ -174,7 +178,8 @@
                 : key === 'goe'
                     ? currentSkatersData.find(s => s.id === sid)?.elements?.[Number(cell.dataset.idx)]?.goe
                     : parseFloat(currentSkatersData.find(s => s.id === sid)?.pcs?.[key] || 0) || null;
-            cell.textContent = score === null || score === '' ? '-' : (key === 'goe' ? score : Number(score).toFixed(2));
+            cell.textContent = score === null || score === '' ? '-'
+                : (key === 'goe' ? formatGoeScore(score) : Number(score).toFixed(2));
         });
         document.getElementById('sum-goe-bias-label').textContent = visible ? '平均 GOE 偏差 (Judge - Panel)' : '平均 GOE 偏差 (My - Panel)';
         document.getElementById('sum-pcs-bias-label').textContent = visible ? '平均 PCS 偏差 (Judge - Panel)' : '平均 PCS 偏差 (My - Panel)';
@@ -219,7 +224,7 @@
 
     async function initializeFirebase() {
         try {
-            const supabaseModule = await import("./supabaseClient.js?v=20261215c");
+            const supabaseModule = await import("./supabaseClient.js?v=20261215d");
             const session = await supabaseModule.requireAuth();
             if (!session) throw new Error("Authentication required");
             db = {};
@@ -639,7 +644,7 @@
                         <td class="text-left font-bold text-slate-700 bg-slate-50/70 px-2">${offNameLabel}</td>
                         <td style="text-align: center;"><input type="checkbox" id="fall-${sid}-${idx}" ${el.fall ? 'checked' : ''} onchange="updateFall('${sid}', ${idx})" class="w-4 h-4 cursor-pointer"></td>
                         <td><input type="text" id="info-${sid}-${idx}" value="${el.info || ''}" placeholder="-"></td>
-                        <td data-my-score-cell data-skater="${sid}" data-key="goe" data-idx="${idx}" class="bg-self">${judgeComparisonEnabled ? formatJudgeScore(judgeScore) : (el.goe !== null && el.goe !== undefined ? el.goe : '-')}</td>
+                        <td data-my-score-cell data-skater="${sid}" data-key="goe" data-idx="${idx}" class="bg-self">${judgeComparisonEnabled ? formatGoeScore(judgeScore) : formatGoeScore(el.goe)}</td>
                         <td class="bg-official">
                             <input type="text" id="off-ev-elem-${sid}-${idx}" class="excel-paste-elem" data-skater="${sid}" data-idx="${idx}" value="${savedOffEv}" placeholder="e.g. 1 2 1" oninput="updateStats('${sid}', ${idx}, 'elem', '${el.goe ?? ''}')">
                         </td>
@@ -665,7 +670,7 @@
                 pcsHtml += `
                     <tr>
                         <td class="text-left font-bold text-slate-700 uppercase">${labels[idx]}</td>
-                        <td data-my-score-cell data-skater="${sid}" data-key="${key}" class="bg-self text-base">${judgeComparisonEnabled ? formatJudgeScore(judgeScore) : myValDisplay}</td>
+                        <td data-my-score-cell data-skater="${sid}" data-key="${key}" class="bg-self text-base">${judgeComparisonEnabled ? formatPcsScore(judgeScore) : myValDisplay}</td>
                         <td class="bg-official">
                             <input type="text" id="off-ev-pcs-${sid}-${key}" class="excel-paste-pcs" data-skater="${sid}" data-key="${key}" data-idx="${idx}" value="${savedOffEv}" placeholder="e.g. 6.25 6.50" oninput="updateStats('${sid}', '${key}', 'pcs', '${myValNum > 0 ? myValNum : ''}')">
                         </td>
