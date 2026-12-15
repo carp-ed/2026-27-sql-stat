@@ -58,7 +58,7 @@
   </div>
 
 <script type="module">
-    import { requireAuth, supabaseLegacy as dbApi } from './supabaseClient.js?v=20261215e';
+    import { requireAuth, supabaseLegacy as dbApi } from './supabaseClient.js?v=20261215f';
 
     const db = {};
     await requireAuth();
@@ -105,10 +105,22 @@
         const judgeSeat = getJudgeComparison(sData);
         if (judgeSeat) {
             const officialPcs = sData.official_pcs || {};
+            const officialStatsPcs = sData.official_stats?.pcs || {};
+            const fallback = {
+                composition: parseJudgeStr(officialStatsPcs.composition),
+                presentation: parseJudgeStr(officialStatsPcs.presentation),
+                skatingSkills: parseJudgeStr(officialStatsPcs.skatingSkills)
+            };
             return {
-                composition: getSelectedJudgeScore(officialPcs.composition, judgeSeat),
-                presentation: getSelectedJudgeScore(officialPcs.presentation, judgeSeat),
+                composition: getSelectedJudgeScore(officialPcs.composition, judgeSeat)
+                    ?? fallback.composition[judgeSeat - 1]
+                    ?? null,
+                presentation: getSelectedJudgeScore(officialPcs.presentation, judgeSeat)
+                    ?? fallback.presentation[judgeSeat - 1]
+                    ?? null,
                 skatingSkills: getSelectedJudgeScore(officialPcs.skatingSkills, judgeSeat)
+                    ?? fallback.skatingSkills[judgeSeat - 1]
+                    ?? null
             };
         }
 
@@ -198,7 +210,10 @@
             const xCo = ownPcs.composition;
             const xPr = ownPcs.presentation;
             const xSk = ownPcs.skatingSkills;
-            const ownJudgeIndex = judgeComparisonEnabled ? selectedJudgeSeat - 1 : 0;
+            const skaterJudgeSeat = getJudgeComparison(s);
+            const ownJudgeIndex = judgeComparisonEnabled && skaterJudgeSeat
+                ? skaterJudgeSeat - 1
+                : 0;
             
             const xMarks = [];
             if (xCo !== null) { judgesData[ownJudgeIndex].compMarks.push(xCo); judgesData[ownJudgeIndex].allMarks.push(xCo); xMarks.push(xCo); }
