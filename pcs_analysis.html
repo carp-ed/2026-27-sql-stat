@@ -58,7 +58,7 @@
   </div>
 
 <script type="module">
-    import { requireAuth, supabaseLegacy as dbApi } from './supabaseClient.js?v=20261214a';
+    import { requireAuth, supabaseLegacy as dbApi } from './supabaseClient.js?v=20261215c';
 
     const db = {};
     await requireAuth();
@@ -83,14 +83,32 @@
         return seat;
     }
 
+    function getOrderedJudgeScores(scores) {
+        if (Array.isArray(scores)) return scores.map(Number);
+        if (!scores || typeof scores !== 'object') return [];
+
+        const ordered = [];
+        for (let seat = 1; seat <= 9; seat++) {
+            const value = scores[`J${seat}`];
+            if (value !== undefined && value !== null && value !== '') ordered.push(Number(value));
+        }
+        return ordered.length > 0 ? ordered : Object.values(scores).map(Number);
+    }
+
+    function getSelectedJudgeScore(scores, judgeSeat) {
+        const orderedScores = getOrderedJudgeScores(scores);
+        const score = orderedScores[judgeSeat - 1];
+        return Number.isFinite(score) ? score : null;
+    }
+
     function getOwnPcsMarks(sData) {
         const judgeSeat = getJudgeComparison(sData);
         if (judgeSeat) {
             const officialPcs = sData.official_pcs || {};
             return {
-                composition: Number(officialPcs.composition?.[judgeSeat - 1]),
-                presentation: Number(officialPcs.presentation?.[judgeSeat - 1]),
-                skatingSkills: Number(officialPcs.skatingSkills?.[judgeSeat - 1])
+                composition: getSelectedJudgeScore(officialPcs.composition, judgeSeat),
+                presentation: getSelectedJudgeScore(officialPcs.presentation, judgeSeat),
+                skatingSkills: getSelectedJudgeScore(officialPcs.skatingSkills, judgeSeat)
             };
         }
 
