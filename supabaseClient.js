@@ -24,6 +24,20 @@ export async function requireAuth() {
 
 const CATEGORIES = ['composition', 'presentation', 'skatingSkills'];
 
+function getOrderedJudgeScores(judges) {
+  if (Array.isArray(judges)) return judges.map(Number);
+  if (!judges || typeof judges !== 'object') return [];
+
+  const ordered = [];
+  for (let seat = 1; seat <= 9; seat++) {
+    const value = judges[`J${seat}`];
+    if (value !== undefined && value !== null && value !== '') {
+      ordered.push(Number(value));
+    }
+  }
+  return ordered.length > 0 ? ordered : Object.values(judges).map(Number);
+}
+
 async function getEventById(eventId) {
   const { data, error } = await supabase.from('events').select('*').eq('event_id', eventId).maybeSingle();
   if (error) throw error;
@@ -119,11 +133,11 @@ async function getLegacyRows(filters = []) {
           name: item.element_name,
           bv: item.base_value,
           goe: item.panel_goe,
-          judges: Object.values(item.judges_goe || {}).map(Number)
+          judges: getOrderedJudgeScores(item.judges_goe)
         })),
         official_pcs: Object.fromEntries(CATEGORIES.map(category => {
           const item = pcs.find(value => value.category === category);
-          return [category, Object.values(item?.judges_scores || {}).map(Number)];
+          return [category, getOrderedJudgeScores(item?.judges_scores)];
         })),
         elements: sessionElements.map(item => ({
           id: item.slot_index,
