@@ -28,14 +28,18 @@ function getOrderedJudgeScores(judges) {
   if (Array.isArray(judges)) return judges.map(Number);
   if (!judges || typeof judges !== 'object') return [];
 
-  const ordered = [];
-  for (let seat = 1; seat <= 9; seat++) {
+  const seatNumbers = Object.keys(judges)
+    .map(key => /^J(\d+)$/i.exec(key))
+    .filter(Boolean)
+    .map(match => Number(match[1]));
+  if (seatNumbers.length === 0) return Object.values(judges).map(Number);
+
+  const ordered = Array(Math.max(...seatNumbers)).fill(null);
+  seatNumbers.forEach(seat => {
     const value = judges[`J${seat}`];
-    if (value !== undefined && value !== null && value !== '') {
-      ordered.push(Number(value));
-    }
-  }
-  return ordered.length > 0 ? ordered : Object.values(judges).map(Number);
+    ordered[seat - 1] = value === undefined || value === null || value === '' ? null : Number(value);
+  });
+  return ordered;
 }
 
 async function getEventById(eventId) {
