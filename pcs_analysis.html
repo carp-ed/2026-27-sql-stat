@@ -58,7 +58,7 @@
   </div>
 
 <script type="module">
-    import { requireAuth, supabaseLegacy as dbApi } from './supabaseClient.js?v=20261215d';
+    import { requireAuth, supabaseLegacy as dbApi } from './supabaseClient.js?v=20261215e';
 
     const db = {};
     await requireAuth();
@@ -87,6 +87,7 @@
         const score = Array.isArray(scores)
             ? scores[judgeSeat - 1]
             : scores?.[`J${judgeSeat}`];
+        if (score === null || score === undefined || score === '') return null;
         const numericScore = Number(score);
         return Number.isFinite(numericScore) ? numericScore : null;
     }
