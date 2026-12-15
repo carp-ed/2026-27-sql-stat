@@ -141,18 +141,25 @@
         if (Array.isArray(scores)) return scores.map(Number);
         if (!scores || typeof scores !== 'object') return [];
 
-        const ordered = [];
-        for (let seat = 1; seat <= 9; seat++) {
+        const seatNumbers = Object.keys(scores)
+            .map(key => /^J(\d+)$/i.exec(key))
+            .filter(Boolean)
+            .map(match => Number(match[1]));
+        if (seatNumbers.length === 0) return Object.values(scores).map(Number);
+
+        const ordered = Array(Math.max(...seatNumbers)).fill(null);
+        seatNumbers.forEach(seat => {
             const value = scores[`J${seat}`];
-            if (value !== undefined && value !== null && value !== '') ordered.push(Number(value));
-        }
-        return ordered.length > 0 ? ordered : Object.values(scores).map(Number);
+            ordered[seat - 1] = value === undefined || value === null || value === '' ? null : Number(value);
+        });
+        return ordered;
     }
 
     function getSelectedJudgeScore(scores) {
         if (!judgeComparisonEnabled) return null;
         const orderedScores = getOrderedJudgeScores(scores);
         const score = orderedScores[selectedJudgeSeat - 1];
+        if (score === null || score === undefined || score === '') return null;
         return Number.isFinite(score) ? score : null;
     }
 
@@ -224,7 +231,7 @@
 
     async function initializeFirebase() {
         try {
-            const supabaseModule = await import("./supabaseClient.js?v=20261215d");
+            const supabaseModule = await import("./supabaseClient.js?v=20261215e");
             const session = await supabaseModule.requireAuth();
             if (!session) throw new Error("Authentication required");
             db = {};
