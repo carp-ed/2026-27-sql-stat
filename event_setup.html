@@ -243,6 +243,18 @@
     const DEFAULT_FACTOR = 1.33;
     const PDF_PROXY_URL = 'https://muddy-mud-2bda.carped450.workers.dev/?url=';
 
+    function normalizePlannedElement(elementName) {
+        return String(elementName || '')
+            .split('+')
+            .map(part => {
+                const suffixMatch = part.match(/^(.*(?:Sp|Sq|Tw|Li|Ds))(?:.*)$/i);
+                if (suffixMatch) return suffixMatch[1];
+                const baseSuffixMatch = part.match(/^(.*(?:A|Lz|F|Lo|S|T)(?:q|<<|<|!|e|\*)*)b$/i);
+                return baseSuffixMatch ? baseSuffixMatch[1] : part;
+            })
+            .join('+');
+    }
+
     function getPreferredFactor() {
         try {
             const stored = parseFloat(localStorage.getItem('eventSetupPreferredFactor'));
@@ -335,16 +347,6 @@
         const skaters = [];
         let currentSkater = null;
         let pcsFactor = null;
-
-        const normalizePlannedElement = (elementName) => elementName
-            .split('+')
-            .map(part => {
-                const suffixMatch = part.match(/^(.*(?:Sp|Sq|Tw|Li|Ds))(?:.*)$/i);
-                if (suffixMatch) return suffixMatch[1];
-                const baseSuffixMatch = part.match(/^(.*(?:A|Lz|F|Lo|S|T)(?:q|<<|<|!|e|\*)*)b$/i);
-                return baseSuffixMatch ? baseSuffixMatch[1] : part;
-            })
-            .join('+');
 
         const extractProtocolInfo = (rest) => {
             const info = [];
@@ -1185,9 +1187,10 @@
         const fId = (isNew || !skaterData.id) ? `new-${formCounter}` : skaterData.id; 
         const hasOfficial = Array.isArray(skaterData.official_elements) && skaterData.official_elements.length > 0;
         
-        const elements = Array.isArray(skaterData.planned_elements) 
-            ? skaterData.planned_elements 
-            : (skaterData.planned_elements ? String(skaterData.planned_elements).split(',').map(s => s.trim()) : []);
+        const elements = (Array.isArray(skaterData.planned_elements)
+            ? skaterData.planned_elements
+            : (skaterData.planned_elements ? String(skaterData.planned_elements).split(',').map(s => s.trim()) : []))
+            .map(normalizePlannedElement);
             
         const infos = Array.isArray(skaterData.planned_info) 
             ? skaterData.planned_info 
