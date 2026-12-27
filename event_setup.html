@@ -783,7 +783,6 @@
         if (cachedEvents) {
             globalEventsList = cachedEvents;
             renderSearchDropdown(globalEventsList);
-            return;
         }
 
         try {
@@ -814,7 +813,9 @@
             renderSearchDropdown(globalEventsList);
         } catch (error) {
             console.error("Supabase 連線錯誤:", error);
-            document.getElementById('search-dropdown').innerHTML = `<div class="p-4 text-center text-rose-500 font-bold">Database Connection Failed.</div>`;
+            if (!cachedEvents) {
+                document.getElementById('search-dropdown').innerHTML = `<div class="p-4 text-center text-rose-500 font-bold">Database Connection Failed.</div>`;
+            }
         }
     }
 
@@ -855,13 +856,13 @@
         }
     }
 
-    function updateGlobalEventSummary(compName, factor, addedCount) {
+    function updateGlobalEventSummary(compName, factor, absoluteSkaterCount) {
         const event = globalEventsList.find(item => item.name === compName);
         if (event) {
-            event.skatersCount += addedCount;
+            event.skatersCount = absoluteSkaterCount;
             event.factor = factor;
-        } else if (addedCount > 0) {
-            globalEventsList.push({ name: compName, skatersCount: addedCount, factor });
+        } else if (absoluteSkaterCount > 0) {
+            globalEventsList.push({ name: compName, skatersCount: absoluteSkaterCount, factor });
         }
         globalEventsList.sort((a, b) => a.name.localeCompare(b.name));
         persistGlobalEventsCache();
@@ -1422,7 +1423,8 @@
             btn.innerText = "SAVE ROSTER UPDATES";
             btn.disabled = false;
             
-            updateGlobalEventSummary(compName, factor, addCount);
+            const rosterCount = document.querySelectorAll('#skater-forms-container .skater-form-block').length;
+            updateGlobalEventSummary(compName, factor, rosterCount);
 
             if (protocolQueueActive && pendingPDFImport === null) {
                 const queueItem = protocolQueue[protocolQueueIndex];
