@@ -261,13 +261,27 @@
         judgesData.forEach(j => html += `<th>${j.name}</th>`);
         html += `</tr></thead><tbody>`;
 
-        const varianceSource = judgesData.find(judge => judge.skaterDiffs.length > 0);
-        if (varianceSource) {
-            const skaterCount = varianceSource.skaterDiffs.length;
-            for(let i=0; i<skaterCount; i++) {
-                html += `<tr><td class="text-left font-bold bg-slate-50">${varianceSource.skaterDiffs[i].label}</td>`;
+        const labels = [];
+        const seenLabels = new Set();
+        judgesData.forEach(judge => {
+            judge.skaterDiffs.forEach(diff => {
+                if (!seenLabels.has(diff.label)) {
+                    seenLabels.add(diff.label);
+                    labels.push(diff.label);
+                }
+            });
+        });
+        labels.sort((a, b) => {
+            const aStn = parseInt(String(a).match(/^#(\d+)/)?.[1] || '999999', 10);
+            const bStn = parseInt(String(b).match(/^#(\d+)/)?.[1] || '999999', 10);
+            return aStn - bStn;
+        });
+
+        if (labels.length > 0) {
+            labels.forEach(label => {
+                html += `<tr><td class="text-left font-bold bg-slate-50">${label}</td>`;
                 judgesData.forEach(judge => {
-                    const diffObj = judge.skaterDiffs[i];
+                    const diffObj = judge.skaterDiffs.find(diff => diff.label === label);
                     if(!diffObj) { html += `<td>-</td>`; return; }
                     const diffVal = diffObj.diff;
                     let colorClass = '';
@@ -276,7 +290,7 @@
                     html += `<td class="${colorClass}">${diffVal.toFixed(2)}</td>`;
                 });
                 html += `</tr>`;
-            }
+            });
         }
         html += `</tbody>`;
         tbody.innerHTML = html;
