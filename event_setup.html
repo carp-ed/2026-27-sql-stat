@@ -239,6 +239,11 @@
     let globalEventsCacheUpdatedAt = 0;
     const GLOBAL_EVENT_CACHE_KEY = 'ISU_GLOBAL_EVENT_CACHE';
     const GLOBAL_EVENT_CACHE_TTL_MS = 15 * 60 * 1000;
+    try {
+        sessionStorage.removeItem(GLOBAL_EVENT_CACHE_KEY);
+    } catch (error) {
+        console.warn('Could not clear cached event summaries:', error);
+    }
 
     const DEFAULT_FACTOR = 1.33;
     const PDF_PROXY_URL = 'https://muddy-mud-2bda.carped450.workers.dev/?url=';
@@ -276,7 +281,7 @@
 
     async function initializeFirebase() {
         try {
-            const supabaseModule = await import("./supabaseClient.js?v=20261215b");
+            const supabaseModule = await import("./supabaseClient.js?v=20261228");
             const session = await supabaseModule.requireAuth();
             if (!session) throw new Error("Authentication required");
             db = {};
