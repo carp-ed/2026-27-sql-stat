@@ -58,56 +58,101 @@ async function upsertEvent(name, factor) {
   return data;
 }
 
+async function fetchAllRows(buildQuery) {
+  const pageSize = 1000;
+  const rows = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await buildQuery().range(from, from + pageSize - 1);
+    if (error) throw error;
+    const page = data || [];
+    rows.push(...page);
+    if (page.length < pageSize) break;
+    from += pageSize;
+  }
+
+  return rows;
+}
+
 async function getLegacyRows(filters = []) {
   const competitionFilter = filters.find(item => item.field === 'competition');
   const stnFilter = filters.find(item => item.field === 'stn');
-  let query = supabase.from('events').select('*').order('event_name');
-  if (competitionFilter) query = query.eq('event_name', String(competitionFilter.value));
-  const { data: events, error } = await query;
-  if (error) throw error;
+  const events = await fetchAllRows(() => {
+    let query = supabase.from('events').select('*').order('event_id');
+    if (competitionFilter) query = query.eq('event_name', String(competitionFilter.value));
+    return query;
+  });
   if (!events?.length) return [];
 
-  let entriesQuery = supabase
-    .from('skater_entries')
-    .select('*')
-    .in('event_id', events.map(event => event.event_id))
-    .order('stn');
-  if (stnFilter) entriesQuery = entriesQuery.eq('stn', Number(stnFilter.value));
-  const { data: entries, error: entriesError } = await entriesQuery;
-  if (entriesError) throw entriesError;
+  const entries = await fetchAllRows(() => {
+    let query = supabase
+      .from('skater_entries')
+      .select('*')
+      .in('event_id', events.map(event => event.event_id))
+      .order('entry_id');
+    if (stnFilter) query = query.eq('stn', Number(stnFilter.value));
+    return query;
+  });
+  entries.sort((a, b) => (Number(a.stn) || 0) - (Number(b.stn) || 0));
   if (!entries?.length) return [];
 
   const entryIds = entries.map(entry => entry.entry_id);
-  const [elementsResult, pcsResult, sessionsResult] = await Promise.all([
-    supabase.from('official_elements').select('*').in('entry_id', entryIds).order('slot_index'),
-    supabase.from('official_pcs').select('*').in('entry_id', entryIds),
-    supabase.from('judging_sessions').select('*').in('entry_id', entryIds).order('created_at', { ascending: false })
-  ]);
-  if (elementsResult.error) throw elementsResult.error;
-  if (pcsResult.error) throw pcsResult.error;
-  if (sessionsResult.error) throw sessionsResult.error;
+  const chunkSize = 100;
+  const chunks = [];
+  for (let i = 0; i < entryIds.length; i += chunkSize) {
+    chunks.push(entryIds.slice(i, i + chunkSize));
+  }
 
-  const sessions = sessionsResult.data || [];
+  const fetchEntryChunks = async (table, configureQuery) => {
+    const rows = [];
+    for (const chunk of chunks) {
+      rows.push(...await fetchAllRows(() => configureQuery(
+        supabase.from(table).select('*').in('entry_id', chunk)
+      )));
+    }
+    return rows;
+  };
+
+  const [elements, pcs, sessions] = await Promise.all([
+    fetchEntryChunks('official_elements', query => query.order('entry_id').order('slot_index')),
+    fetchEntryChunks('official_pcs', query => query.order('entry_id').order('category')),
+    fetchEntryChunks('judging_sessions', query => query.order('entry_id').order('created_at', { ascending: false }))
+  ]);
+
   const sessionIds = sessions.map(session => session.session_id);
-  const [sessionElementsResult, sessionPcsResult] = sessionIds.length
+  const sessionChunks = [];
+  for (let i = 0; i < sessionIds.length; i += chunkSize) {
+    sessionChunks.push(sessionIds.slice(i, i + chunkSize));
+  }
+
+  const fetchSessionChunks = async (table, configureQuery) => {
+    const rows = [];
+    for (const chunk of sessionChunks) {
+      rows.push(...await fetchAllRows(() => configureQuery(
+        supabase.from(table).select('*').in('session_id', chunk)
+      )));
+    }
+    return rows;
+  };
+
+  const [sessionElementRows, sessionPcsRows] = sessionIds.length
     ? await Promise.all([
-        supabase.from('session_elements').select('*').in('session_id', sessionIds).order('slot_index'),
-        supabase.from('session_pcs').select('*').in('session_id', sessionIds)
+        fetchSessionChunks('session_elements', query => query.order('session_id').order('slot_index')),
+        fetchSessionChunks('session_pcs', query => query.order('session_id').order('category'))
       ])
-    : [{ data: [] }, { data: [] }];
-  if (sessionElementsResult.error) throw sessionElementsResult.error;
-  if (sessionPcsResult.error) throw sessionPcsResult.error;
+    : [[], []];
 
   return entries.map(entry => {
     const event = events.find(item => item.event_id === entry.event_id);
-    const elements = (elementsResult.data || []).filter(item => item.entry_id === entry.entry_id);
-    const pcs = (pcsResult.data || []).filter(item => item.entry_id === entry.entry_id);
+    const entryElements = elements.filter(item => item.entry_id === entry.entry_id);
+    const entryPcs = pcs.filter(item => item.entry_id === entry.entry_id);
     const session = sessions.find(item => item.entry_id === entry.entry_id) || null;
-    const sessionElements = session
-      ? (sessionElementsResult.data || []).filter(item => item.session_id === session.session_id)
+    const entrySessionElements = session
+      ? sessionElementRows.filter(item => item.session_id === session.session_id)
       : [];
-    const sessionPcs = session
-      ? (sessionPcsResult.data || []).filter(item => item.session_id === session.session_id)
+    const entrySessionPcs = session
+      ? sessionPcsRows.filter(item => item.session_id === session.session_id)
       : [];
     const notes = session?.pcs_notes && typeof session.pcs_notes === 'object' ? session.pcs_notes : {};
 
@@ -123,16 +168,16 @@ async function getLegacyRows(filters = []) {
         official_tes: entry.official_tes,
         official_pcs: entry.official_pcs,
         deductions: entry.deductions,
-        planned_elements: elements.map(item => item.element_name),
-        planned_info: elements.map(item => item.info),
-        planned_falls: elements.map(item => item.fall),
-        original_elements: elements.map(item => ({
+        planned_elements: entryElements.map(item => item.element_name),
+        planned_info: entryElements.map(item => item.info),
+        planned_falls: entryElements.map(item => item.fall),
+        original_elements: entryElements.map(item => ({
           id: item.slot_index,
           name: item.element_name,
           info: item.info,
           fall: item.fall
         })),
-        official_elements: elements.map(item => ({
+        official_elements: entryElements.map(item => ({
           num: item.slot_index,
           name: item.element_name,
           bv: item.base_value,
@@ -140,10 +185,10 @@ async function getLegacyRows(filters = []) {
           judges: getOrderedJudgeScores(item.judges_goe)
         })),
         official_pcs: Object.fromEntries(CATEGORIES.map(category => {
-          const item = pcs.find(value => value.category === category);
+          const item = entryPcs.find(value => value.category === category);
           return [category, getOrderedJudgeScores(item?.judges_scores)];
         })),
-        elements: sessionElements.map(item => ({
+        elements: entrySessionElements.map(item => ({
           id: item.slot_index,
           name: item.my_element_name,
           info: item.my_info,
@@ -151,11 +196,11 @@ async function getLegacyRows(filters = []) {
           goe: item.my_goe
         })),
         pcs: Object.fromEntries(CATEGORIES.map(category => {
-          const item = sessionPcs.find(value => value.category === category);
+          const item = entrySessionPcs.find(value => value.category === category);
           return [category, item ? Number(item.my_score) : 0];
         })),
         pcs_criteria: Object.fromEntries(CATEGORIES.map(category => {
-          const item = sessionPcs.find(value => value.category === category);
+          const item = entrySessionPcs.find(value => value.category === category);
           return [category, Array.isArray(item?.sub_scores) ? item.sub_scores : []];
         })),
         official_stats: notes.official_stats || {},
