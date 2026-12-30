@@ -108,6 +108,7 @@
                 <div class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-6 mt-6 mb-2">二、 分析與檢討</div>
                 <div class="nav-item px-6 py-3 text-slate-600 flex items-center gap-3" onclick="loadIframe('flagged_notes.html', this)"><span class="text-xl">🚨</span> <span>Flagged Notes</span></div>
                 <div class="nav-item px-6 py-3 text-slate-600 flex items-center gap-3" onclick="loadIframe('pcs_analysis.html', this)"><span class="text-xl">📈</span> <span>PCS Analysis (OAC)</span></div>
+                <div class="nav-item px-6 py-3 text-slate-600 flex items-center gap-3" onclick="loadIframe('pcs_notes.html', this)"><span class="text-xl">💡</span> <span>PCS Notes (Criteria)</span></div>
 
                 <div class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-6 mt-6 mb-2">三、 輸出與報表</div>
                 <div class="nav-item px-6 py-3 text-slate-600 flex items-center gap-3" onclick="loadIframe('print_report.html', this)"><span class="text-xl">🖨️</span> <span>Print (產出報表)</span></div>
@@ -122,7 +123,7 @@
 
     <!-- ... Firebase Scripts 保持不變 (與原本一致) ... -->
     <script type="module">
-        import { supabase, supabaseLegacy as dbApi } from './supabaseClient.js?v=20261214a';
+        import { supabase, supabaseLegacy as dbApi } from './supabaseClient.js?v=20261228';
 
         const db = {};
 
