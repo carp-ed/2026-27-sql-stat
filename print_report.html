@@ -73,6 +73,19 @@
     </div>
   </div>
 
+<script>
+    window.__printReportPendingComp = null;
+    window.__printReportReady = false;
+    window.addEventListener('message', (event) => {
+        if (!window.__printReportReady
+            && event.data
+            && event.data.type === 'GLOBAL_COMP_SELECTED'
+            && event.data.comp) {
+            window.__printReportPendingComp = event.data.comp;
+        }
+    });
+</script>
+
 <script type="module">
     import { requireAuth, supabaseLegacy as dbApi } from './supabaseClient.js?v=20261214a';
 
@@ -529,10 +542,10 @@
         return page;
     }
 
-    window.onload = () => {
-        const savedComp = window.sessionStorage.getItem('ISU_ACTIVE_COMP_NAME');
-        if (savedComp) loadCompetition(savedComp);
-    };
+    window.__printReportReady = true;
+    const pendingComp = window.__printReportPendingComp;
+    const savedComp = pendingComp || window.sessionStorage.getItem('ISU_ACTIVE_COMP_NAME');
+    if (savedComp) loadCompetition(savedComp);
 </script>
 </body>
 </html>
