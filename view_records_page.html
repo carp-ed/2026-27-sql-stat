@@ -181,7 +181,8 @@
             let sumJudgeGoe = Array(maxN).fill(0);
             (data.elements || []).forEach((el, idx) => {
                 if (!el.name || el.name.trim() === '') return;
-                let myGoe = el.goe !== null ? Math.round(parseFloat(el.goe)) : null;
+                const isNvInfo = String(el.info || '').trim().toUpperCase() === 'NV';
+                let myGoe = !isNvInfo && el.goe !== null ? Math.round(parseFloat(el.goe)) : null;
                 const savedOffEv = (data.official_stats.elements && data.official_stats.elements[idx]) ? data.official_stats.elements[idx] : '';
                 const offVals = parseEvString(savedOffEv);
                 let mean = offVals.length > 0 ? (offVals.reduce((a,b)=>a+b,0) / offVals.length) : null;
