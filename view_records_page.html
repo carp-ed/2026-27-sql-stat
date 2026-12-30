@@ -41,7 +41,7 @@
   </div>
 
 <script type="module">
-    import { requireAuth, supabaseLegacy as dbApi } from './supabaseClient.js?v=20261214a';
+    import { requireAuth, supabaseLegacy as dbApi } from './supabaseClient.js?v=20261228';
 
     const db = {};
     await requireAuth();
@@ -175,13 +175,20 @@
             }
 
             let tesHtml = '';
+            let sumMyGoe = 0;
+            let sumMeanGoe = 0;
+            let validMeanGoeCount = 0;
             (data.elements || []).forEach((el, idx) => {
                 if (!el.name || el.name.trim() === '') return;
-                
                 let myGoe = el.goe !== null ? Math.round(parseFloat(el.goe)) : null;
                 const savedOffEv = (data.official_stats.elements && data.official_stats.elements[idx]) ? data.official_stats.elements[idx] : '';
                 const offVals = parseEvString(savedOffEv);
                 let mean = offVals.length > 0 ? (offVals.reduce((a,b)=>a+b,0) / offVals.length) : null;
+                if (myGoe !== null && Number.isFinite(myGoe)) sumMyGoe += myGoe;
+                if (mean !== null && Number.isFinite(mean)) {
+                    sumMeanGoe += mean;
+                    validMeanGoeCount++;
+                }
 
                 const origName = (data.original_elements && data.original_elements[idx]) ? data.original_elements[idx].name : el.name;
                 const nameHtml = (el.name !== origName) ? `<span class="text-modified" title="Original: ${origName}">${el.name}</span>` : el.name;
@@ -205,6 +212,17 @@
                     </tr>
                 `;
             });
+            const addUpDataColspan = judgeComparisonEnabled ? maxN + 1 : maxN + 2;
+            tesHtml += `
+                <tr class="border-t-4 border-slate-700 bg-slate-200">
+                    <td colspan="4" class="font-black text-slate-900 uppercase tracking-widest text-right pr-4 py-3">GOE ADD-UP</td>
+                    <td colspan="${addUpDataColspan}" class="font-black text-slate-800 text-left pl-4 py-3">
+                        <span class="text-indigo-700">My GOE: ${sumMyGoe.toFixed(2)}</span>
+                        <span class="mx-3 text-slate-400">|</span>
+                        <span class="text-blue-800">Mean: ${validMeanGoeCount > 0 ? sumMeanGoe.toFixed(2) : '-'}</span>
+                    </td>
+                </tr>
+            `;
 
             let pcsHtml = '';
             const keys = ['composition', 'presentation', 'skatingSkills'];
