@@ -91,8 +91,8 @@
                   <select id="manual-skater-select" class="w-full p-2 border rounded bg-white outline-none focus:border-red-400" onchange="updateManualItemSelect()"></select>
               </div>
               <div>
-                  <label class="block text-xs font-bold text-slate-500 mb-1">2. 選擇要釘選的動作/項目</label>
-                  <select id="manual-item-select" class="w-full p-2 border rounded bg-white outline-none focus:border-red-400"></select>
+                  <label class="block text-xs font-bold text-slate-500 mb-1">2. 選擇要釘選的動作/項目（可按住 Ctrl/Command 多選）</label>
+                  <select id="manual-item-select" multiple size="6" class="w-full p-2 border rounded bg-white outline-none focus:border-red-400"></select>
               </div>
               
               <div>
@@ -125,8 +125,6 @@
     const setDoc = (target, payload, options) => dbApi.setDoc(target, payload, options);
     const query = (target, ...filters) => dbApi.query(target, ...filters);
     const where = (field, operator, value) => dbApi.where(field, operator, value);
-    const arrayUnion = (...values) => values;
-
     let globalSkaterUpdates = {}; 
     let globalDataByComp = {};
     let globalStats = {};
@@ -542,16 +540,23 @@
 
     window.addManualFlag = async function() {
         const skaterId = document.getElementById('manual-skater-select').value;
-        const noteKey = document.getElementById('manual-item-select').value;
+        const itemSelect = document.getElementById('manual-item-select');
+        const noteKeys = Array.from(itemSelect.selectedOptions)
+            .map(option => option.value)
+            .filter(Boolean);
         const manualType = document.querySelector('input[name="manual_type"]:checked').value;
         
-        if (!skaterId || !noteKey) { alert("請完整選擇選手與項目！"); return; }
+        if (!skaterId || noteKeys.length === 0) { alert("請完整選擇選手與至少一個項目！"); return; }
 
         try {
             const targetField = manualType === 'flag' ? 'manual_flags' : 'manual_notes';
-            await setDoc(doc(db, "scores", skaterId), { [targetField]: arrayUnion(noteKey) }, { merge: true });
+            const skater = rawSkatersData.find(s => s.id === skaterId);
+            const existingValues = Array.isArray(skater?.[targetField]) ? skater[targetField] : [];
+            const mergedValues = [...new Set([...existingValues, ...noteKeys])];
+            await setDoc(doc(db, "scores", skaterId), { [targetField]: mergedValues }, { merge: true });
             
-            alert(`📌 成功加入自訂項目！(${manualType.toUpperCase()})`);
+            if (skater) skater[targetField] = mergedValues;
+            alert(`📌 成功加入 ${noteKeys.length} 個自訂項目！(${manualType.toUpperCase()})`);
             closeManualModal();
             loadFlaggedData(currentActiveComp, true); 
         } catch (e) { alert("加入失敗！"); }
