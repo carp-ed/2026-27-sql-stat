@@ -178,6 +178,7 @@
             let sumMyGoe = 0;
             let sumMeanGoe = 0;
             let validMeanGoeCount = 0;
+            let sumJudgeGoe = Array(maxN).fill(0);
             (data.elements || []).forEach((el, idx) => {
                 if (!el.name || el.name.trim() === '') return;
                 let myGoe = el.goe !== null ? Math.round(parseFloat(el.goe)) : null;
@@ -189,6 +190,11 @@
                     sumMeanGoe += mean;
                     validMeanGoeCount++;
                 }
+                offVals.forEach((value, judgeIndex) => {
+                    if (Number.isFinite(value) && judgeIndex < maxN) {
+                        sumJudgeGoe[judgeIndex] += value;
+                    }
+                });
 
                 const origName = (data.original_elements && data.original_elements[idx]) ? data.original_elements[idx].name : el.name;
                 const nameHtml = (el.name !== origName) ? `<span class="text-modified" title="Original: ${origName}">${el.name}</span>` : el.name;
@@ -212,15 +218,22 @@
                     </tr>
                 `;
             });
-            const addUpDataColspan = judgeComparisonEnabled ? maxN + 1 : maxN + 2;
+            let judgeAddUpTds = '';
+            sumJudgeGoe.forEach((sum, judgeIndex) => {
+                const selectedClass = judgeComparisonEnabled && judgeIndex + 1 === selectedJudgeSeat
+                    ? 'selected-judge-column'
+                    : 'bg-slate-50';
+                judgeAddUpTds += `<td class="font-black text-slate-700 ${selectedClass}">${sum.toFixed(2)}</td>`;
+            });
             tesHtml += `
                 <tr class="border-t-4 border-slate-700 bg-slate-200">
-                    <td colspan="4" class="font-black text-slate-900 uppercase tracking-widest text-right pr-4 py-3">GOE ADD-UP</td>
-                    <td colspan="${addUpDataColspan}" class="font-black text-slate-800 text-left pl-4 py-3">
-                        <span class="text-indigo-700">My GOE: ${sumMyGoe.toFixed(2)}</span>
-                        <span class="mx-3 text-slate-400">|</span>
-                        <span class="text-blue-800">Mean: ${validMeanGoeCount > 0 ? sumMeanGoe.toFixed(2) : '-'}</span>
-                    </td>
+                    <td></td>
+                    <td class="font-black text-slate-900 uppercase tracking-widest text-left pl-4 py-3">GOE add-up</td>
+                    <td></td>
+                    <td></td>
+                    ${judgeComparisonEnabled ? '' : `<td class="font-black text-indigo-700 bg-indigo-50 py-3">${sumMyGoe.toFixed(2)}</td>`}
+                    ${judgeAddUpTds}
+                    <td class="font-black text-blue-900 bg-blue-100/50 py-3">${validMeanGoeCount > 0 ? sumMeanGoe.toFixed(2) : '-'}</td>
                 </tr>
             `;
 
