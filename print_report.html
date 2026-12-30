@@ -321,7 +321,7 @@
             
             let sumMyPcs = 0;
             let sumMeanPcs = 0;
-            let validMeanCount = 0;
+            let validPcsMeanCount = 0;
             let judgeScores = { composition: [], presentation: [], skatingSkills: [] };
 
             pcsKeys.forEach((key, idx) => {
@@ -333,7 +333,7 @@
                 if (myVal !== null) sumMyPcs += myVal;
                 if (stats.mean !== null && !isNaN(stats.mean)) {
                     sumMeanPcs += stats.mean;
-                    validMeanCount++;
+                    validPcsMeanCount++;
                 }
 
                 let diffHtml = '---';
@@ -389,7 +389,7 @@
             }
 
             let totalDiffHtml = '---';
-            if (validMeanCount === 3 && sumMyPcs > 0) {
+            if (validPcsMeanCount === 3 && sumMyPcs > 0) {
                 let totalDiff = sumMyPcs - sumMeanPcs;
                 let isTotalPcsFlagged = Math.abs(totalDiff) > 4.50;
                 const pcsNoteKey = 'pcs_total';
@@ -417,7 +417,7 @@
                     <td class="col-my text-base font-black py-2">${sumMyPcs > 0 ? sumMyPcs.toFixed(2) : '-'}</td>
                     <td class="font-black text-slate-700 py-2">${minJudgeTotal !== null ? minJudgeTotal.toFixed(2) : '-'}</td>
                     <td class="font-black text-slate-700 py-2">${maxJudgeTotal !== null ? maxJudgeTotal.toFixed(2) : '-'}</td>
-                    <td class="font-black text-blue-900 text-base py-2">${validMeanCount === 3 ? sumMeanPcs.toFixed(2) : '-'}</td>
+                    <td class="font-black text-blue-900 text-base py-2">${validPcsMeanCount === 3 ? sumMeanPcs.toFixed(2) : '-'}</td>
                     <td class="col-diff py-2">${totalDiffHtml}</td>
                 </tr>
             `;
