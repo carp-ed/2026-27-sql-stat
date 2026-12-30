@@ -227,8 +227,10 @@
                     }
                 });
 
-                const origName = (data.original_elements && data.original_elements[idx]) ? data.original_elements[idx].name : el.name;
-                const nameHtml = (el.name !== origName) ? `<span class="text-modified" title="Original: ${origName}">${el.name}</span>` : el.name;
+                const parsedOfficialName = data.official_elements?.[idx]?.name;
+                const originalName = data.original_elements?.[idx]?.name;
+                const executedName = String(parsedOfficialName || originalName || el.name || '').trim();
+                const nameHtml = `<span class="text-slate-800">${executedName}</span>`;
                 
                 const comparisonValue = judgeComparisonEnabled ? offVals[selectedJudgeSeat - 1] : myGoe;
                 let isFlagged = false;
