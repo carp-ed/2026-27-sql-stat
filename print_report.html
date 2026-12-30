@@ -204,6 +204,14 @@
             const lackInfoFlags = Array.isArray(data.lack_info_flags) ? data.lack_info_flags : Object.values(data.lack_info_flags || {});
 
             let tesHtml = '';
+            let addUpMyGoe = 0;
+            let addUpLow = 0;
+            let addUpHigh = 0;
+            let addUpMean = 0;
+            let validMyGoeCount = 0;
+            let validLowCount = 0;
+            let validHighCount = 0;
+            let validMeanCount = 0;
             (data.elements || []).forEach((el, idx) => {
                 if (!el.name || el.name.trim() === '') return;
 
@@ -212,7 +220,7 @@
                 let offVals = parseEvString((data.official_stats && data.official_stats.elements && data.official_stats.elements[idx]) || '');
                 let stats = calcStats(offVals);
 
-                let diffHtml = '---';
+                let diffHtml = '-';
                 let isMathFlagged = false;
                 
                 if (myGoe !== null && stats.mean !== null) {
@@ -220,6 +228,24 @@
                     if (Math.abs(diff) > 2.00) isMathFlagged = true;
                     let diffClass = isMathFlagged ? 'diff-warn' : 'diff-safe';
                     diffHtml = `<span class="${diffClass}">${diff > 0 ? '+'+diff.toFixed(2) : diff.toFixed(2)}</span>`;
+                }
+                const hasNoOfficialStats = stats.low === null && stats.high === null && stats.mean === null && diffHtml === '-';
+                const displayMyGoe = myGoe !== null && !hasNoOfficialStats ? myGoe : null;
+                if (displayMyGoe !== null) {
+                    addUpMyGoe += displayMyGoe;
+                    validMyGoeCount++;
+                }
+                if (stats.low !== null) {
+                    addUpLow += Math.round(stats.low);
+                    validLowCount++;
+                }
+                if (stats.high !== null) {
+                    addUpHigh += Math.round(stats.high);
+                    validHighCount++;
+                }
+                if (stats.mean !== null) {
+                    addUpMean += stats.mean;
+                    validMeanCount++;
                 }
 
                 const elemKey = `elem_${idx}`;
@@ -237,11 +263,15 @@
                 if (isFlagged) flagHtml += `<span class="bg-red-100 text-red-700 px-1 rounded font-bold mr-1" title="Flagged (異常標記)">🚩</span>`;
                 else if (isNote) flagHtml += `<span class="bg-blue-100 text-blue-700 px-1 rounded font-bold mr-1" title="Note (個人筆記)">📝</span>`;
 
+                const parsedOfficialName = data.official_elements?.[idx]?.name;
+                const originalName = data.original_elements?.[idx]?.name;
+                const executedName = String(parsedOfficialName || originalName || el.name || '').trim();
+
                 tesHtml += `
                     <tr>
                         <td class="text-slate-500">${el.id || (idx+1)}</td>
-                        <td class="text-left font-bold text-slate-800 break-words">${el.name}</td>
-                        <td class="col-my">${myGoe !== null ? myGoe : '-'}</td>
+                        <td class="text-left font-bold text-slate-800 break-words">${executedName}</td>
+                        <td class="col-my">${displayMyGoe !== null ? displayMyGoe : '-'}</td>
                         <td>${stats.low !== null ? Math.round(stats.low) : '-'}</td>
                         <td>${stats.high !== null ? Math.round(stats.high) : '-'}</td>
                         <td class="font-bold text-blue-700">${stats.mean !== null ? stats.mean.toFixed(2) : '-'}</td>
@@ -255,6 +285,20 @@
                     </tr>
                 `;
             });
+            const addUpDiff = validMyGoeCount > 0 && validMeanCount > 0
+                ? addUpMyGoe - addUpMean
+                : null;
+            tesHtml += `
+                <tr class="border-t-4 border-slate-700 bg-slate-200">
+                    <td></td>
+                    <td class="text-left font-black text-slate-900 uppercase tracking-widest pl-3">GOE add-up</td>
+                    <td class="font-black text-indigo-700">${validMyGoeCount > 0 ? Math.round(addUpMyGoe) : '-'}</td>
+                    <td class="font-black text-slate-700">${validLowCount > 0 ? Math.round(addUpLow) : '-'}</td>
+                    <td class="font-black text-slate-700">${validHighCount > 0 ? Math.round(addUpHigh) : '-'}</td>
+                    <td class="font-black text-blue-900">${validMeanCount > 0 ? addUpMean.toFixed(2) : '-'}</td>
+                    <td class="font-black text-slate-700">${addUpDiff !== null ? (addUpDiff > 0 ? '+' : '') + addUpDiff.toFixed(2) : '-'}</td>
+                </tr>
+            `;
 
             let pcsHtml = '';
             const pcsKeys = ['composition', 'presentation', 'skatingSkills'];
@@ -381,7 +425,7 @@
                     <thead>
                         <tr>
                             <th width="4%">#</th><th width="20%" class="text-left">Element</th><th width="8%" class="col-my">X (My)</th>
-                            <th width="8%">Low</th><th width="8%">High</th><th width="8%" class="text-blue-700">Mean</th><th width="10%">Diff (X-Mean)</th>
+                            <th width="8%">Low</th><th width="8%">High</th><th width="8%" class="text-blue-700">Mean</th>                            <th width="10%">Diff</th>
                             <th width="34%" class="text-left">Flag & Notes</th>
                         </tr>
                     </thead>
@@ -393,11 +437,12 @@
                     <thead>
                         <tr>
                             <th width="44%" class="text-left">Component / Criteria</th><th width="10%" class="col-my">X (My)</th>
-                            <th width="10%">Low</th><th width="10%">High</th><th width="10%" class="text-blue-700">Mean</th><th width="16%">Diff (X-Mean)</th>
+                            <th width="10%">Low</th><th width="10%">High</th><th width="10%" class="text-blue-700">Mean</th><th width="16%">Diff</th>
                         </tr>
                     </thead>
                     <tbody>${pcsHtml}</tbody>
                 </table>
+                <div class="text-xs font-bold text-slate-500 text-right mt-1 print-diff-note">Diff = X - mean</div>
             `;
             container.appendChild(pageDiv);
         });
