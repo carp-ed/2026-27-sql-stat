@@ -17,17 +17,47 @@
     .text-modified { color: #b45309; font-weight: 800; }
     .flagged-num { background-color: #dc2626 !important; color: white !important; font-weight: 900 !important; font-size: 16px; }
     .selected-judge-column { background-color: #ede9fe !important; color: #6d28d9 !important; font-weight: 900 !important; }
+
+    @media print {
+      @page { margin: 1cm; }
+      html, body, #right-content-container, #batch-container {
+        background-color: white !important; margin: 0 !important; padding: 0 !important;
+        height: auto !important; width: 100% !important; overflow: visible !important;
+        display: block !important; position: static !important;
+      }
+      #top-toolbar, #skater-info-banner, #judge-comparison-badge { display: none !important; }
+      #batch-container { display: block !important; }
+      .skater-card {
+        box-shadow: none !important; border: none !important; border-radius: 0 !important;
+        page-break-after: always !important; break-after: page !important;
+        page-break-inside: auto !important;
+      }
+      .skater-card:last-child {
+        page-break-after: auto !important; break-after: auto !important;
+      }
+      .stat-table { font-size: 10px !important; }
+      .stat-table th, .stat-table td { padding: 3px 4px !important; }
+      .skater-card .p-6 { padding: 0 !important; }
+      .skater-card .space-y-8 > :not([hidden]) ~ :not([hidden]) { margin-top: 12px !important; }
+      html, body, .skater-card {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+    }
   </style>
 </head>
 <body class="p-6 h-screen flex flex-col box-border">
 
-  <div class="flex flex-wrap items-center justify-center gap-4 mb-6 shrink-0">
+  <div id="top-toolbar" class="flex flex-wrap items-center justify-center gap-4 mb-6 shrink-0">
     <h1 class="text-3xl font-bold text-center text-blue-800 flex items-center justify-center gap-3">
         <span class="text-4xl">📄</span> Read-Only View (Detailed J1-Jn)
     </h1>
     <div id="judge-comparison-badge" class="hidden bg-purple-50 border border-purple-200 rounded-lg px-3 py-2 text-sm font-black text-purple-800">
       Judge 比對：<span id="judge-seat-label">J1</span>
     </div>
+    <button onclick="window.print()" class="bg-blue-600 text-white hover:bg-blue-700 px-6 py-2 rounded-lg font-bold shadow transition-colors text-sm flex items-center gap-2">
+      <span>📄</span> 列印所選賽事全體報告
+    </button>
   </div>
 
   <!-- 瘦身：移除 grid 佈局，直接滿版滿寬 -->
@@ -310,7 +340,7 @@
             `;
 
             const skaterCard = document.createElement('div');
-            skaterCard.className = 'bg-white rounded-xl shadow-lg border border-slate-300 overflow-hidden w-full';
+            skaterCard.className = 'skater-card bg-white rounded-xl shadow-lg border border-slate-300 overflow-hidden w-full';
             skaterCard.innerHTML = `
                 <div class="bg-slate-800 text-white p-5 flex justify-between items-end border-b-4 border-blue-500">
                     <div>
