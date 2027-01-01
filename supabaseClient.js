@@ -58,6 +58,41 @@ async function upsertEvent(name, factor) {
   return data;
 }
 
+async function getEventVideo(eventName) {
+  const event = await supabase
+    .from('events')
+    .select('event_id')
+    .eq('event_name', eventName)
+    .maybeSingle();
+  if (event.error) throw event.error;
+  if (!event.data) return '';
+  const link = await supabase
+    .from('event_video_links')
+    .select('video_url')
+    .eq('event_id', event.data.event_id)
+    .maybeSingle();
+  if (link.error) throw link.error;
+  return link.data?.video_url || '';
+}
+
+async function setEventVideo(eventName, videoUrl) {
+  const existingEvent = await supabase
+    .from('events')
+    .select('event_id')
+    .eq('event_name', eventName)
+    .maybeSingle();
+  if (existingEvent.error) throw existingEvent.error;
+  const event = existingEvent.data || await upsertEvent(eventName, 1.33);
+  const { error } = await supabase
+    .from('event_video_links')
+    .upsert({
+      event_id: event.event_id,
+      video_url: String(videoUrl || '').trim(),
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'event_id' });
+  if (error) throw error;
+}
+
 async function fetchAllRows(buildQuery) {
   const pageSize = 1000;
   const rows = [];
@@ -397,6 +432,12 @@ export const supabaseLegacy = {
     const rows = await getLegacyRows(target?.filters || []);
     return { docs: rows, empty: rows.length === 0, forEach(callback) { rows.forEach(callback); } };
   },
+  async getEventVideo(eventName) {
+    return getEventVideo(eventName);
+  },
+  async setEventVideo(eventName, videoUrl) {
+    return setEventVideo(eventName, videoUrl);
+  },
   async setDoc(target, payload) {
     return setDoc(target, payload);
   },
@@ -447,6 +488,23 @@ export const supabaseLegacy = {
     if (!oldEvent) throw new Error(`Event not found: ${oldNameTrimmed}`);
 
     const newEvent = await upsertEvent(newNameTrimmed, Number(factor) || 1.33);
+
+    const { data: oldVideoLink, error: oldVideoError } = await supabase
+      .from('event_video_links')
+      .select('video_url')
+      .eq('event_id', oldEvent.event_id)
+      .maybeSingle();
+    if (oldVideoError) throw oldVideoError;
+    if (oldVideoLink) {
+      const { error: videoMoveError } = await supabase
+        .from('event_video_links')
+        .upsert({
+          event_id: newEvent.event_id,
+          video_url: oldVideoLink.video_url,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'event_id' });
+      if (videoMoveError) throw videoMoveError;
+    }
 
     const { data: sourceEntries, error: sourceEntriesError } = await supabase
       .from('skater_entries')
