@@ -53,7 +53,7 @@
     <div id="view-main-menu" class="h-full w-full flex flex-col items-center justify-center hidden-view relative">
         <button onclick="handleLogout()" class="absolute top-6 right-6 text-slate-500 hover:text-slate-800 font-bold flex items-center gap-2"><span>🚪</span> 登出系統</button>
         <h2 class="text-4xl font-black text-slate-800 mb-12 tracking-wider">主選單 (MAIN MENU)</h2>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl w-full px-6">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-6xl w-full px-6">
             
             <!-- ★ 修改點：改為賽事建檔 (Event Setup) -->
             <button onclick="window.location.href='event_setup.html'" class="group bg-white p-8 rounded-3xl shadow-xl hover:shadow-2xl border-2 border-transparent hover:border-emerald-500 transition-all text-left flex flex-col items-center text-center hover:-translate-y-2 relative overflow-hidden">
@@ -67,6 +67,12 @@
                 <div class="w-24 h-24 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center text-5xl mb-6 group-hover:scale-110 transition-transform">📊</div>
                 <h3 class="text-2xl font-bold text-slate-800 mb-2">後台系統 (Admin Portal)</h3>
                 <p class="text-slate-500">進入後台管理，包含技術台審核、歷史檢閱與大數據分析。</p>
+            </button>
+
+            <button onclick="window.location.href='pdf_parser.html'" class="group bg-white p-8 rounded-3xl shadow-xl hover:shadow-2xl border-2 border-transparent hover:border-rose-500 transition-all text-left flex flex-col items-center text-center hover:-translate-y-2 relative overflow-hidden">
+                <div class="w-24 h-24 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center text-5xl mb-6 group-hover:scale-110 transition-transform">📄</div>
+                <h3 class="text-2xl font-bold text-slate-800 mb-2">PDF Protocol Parser</h3>
+                <p class="text-slate-500">獨立解析 ISU Protocol PDF，確認後直接存入 Supabase。</p>
             </button>
         </div>
     </div>
