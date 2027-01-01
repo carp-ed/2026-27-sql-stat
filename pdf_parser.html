@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <title>PDF Protocol Parser</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; background: #f8fafc; }
+    .input-field { border: 1px solid #cbd5e1; border-radius: .5rem; padding: .65rem .75rem; width: 100%; outline: none; }
+    .input-field:focus { border-color: #4f46e5; box-shadow: 0 0 0 3px rgba(79,70,229,.1); }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid #e2e8f0; padding: 8px; text-align: left; }
+    th { background: #f1f5f9; color: #334155; font-weight: 800; }
+  </style>
+</head>
+<body class="p-6 min-h-screen">
+  <div class="max-w-6xl mx-auto">
+    <div class="flex items-center justify-between mb-6">
+      <div>
+        <h1 class="text-3xl font-black text-indigo-900">PDF Protocol Parser</h1>
+        <p class="text-slate-500 font-semibold mt-1">解析 ISU Protocol，確認後直接存入 Supabase。</p>
+      </div>
+      <a href="index.html" class="bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold px-4 py-2 rounded-lg">◀ 返回主選單</a>
+    </div>
+
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 mb-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div>
+          <label class="block text-sm font-bold text-slate-600 mb-2">上傳 PDF（可多選）</label>
+          <input type="file" id="pdf-files" accept="application/pdf" multiple class="input-field">
+        </div>
+        <div>
+          <label class="block text-sm font-bold text-slate-600 mb-2">或貼上 PDF URL（每行一個）</label>
+          <textarea id="pdf-urls" rows="4" class="input-field font-mono text-sm" placeholder="https://example.com/protocol.pdf"></textarea>
+        </div>
+      </div>
+      <button onclick="startQueue()" id="start-btn" class="mt-5 bg-indigo-600 hover:bg-indigo-700 text-white font-black px-6 py-3 rounded-xl">開始解析</button>
+      <div id="queue-status" class="mt-4 text-sm font-bold text-slate-500"></div>
+    </div>
+
+    <div id="review-panel" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 hidden">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5">
+        <div>
+          <label class="block text-sm font-bold text-slate-600 mb-2">Event Name</label>
+          <input type="text" id="event-name" class="input-field">
+        </div>
+        <div>
+          <label class="block text-sm font-bold text-slate-600 mb-2">PCS Factor</label>
+          <input type="number" id="pcs-factor" step="0.01" min="0" class="input-field">
+        </div>
+        <div class="flex items-end">
+          <button onclick="saveParsed()" id="save-btn" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-black py-3 rounded-xl">確認並存入 Supabase</button>
+        </div>
+      </div>
+      <div id="parsed-count" class="text-sm font-bold text-indigo-700 mb-3"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>Skater</th><th>NOC</th><th>Elements</th><th>Official PCS</th></tr></thead>
+          <tbody id="parsed-table"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+<script type="module">
+  import { requireAuth, supabaseLegacy as dbApi } from './supabaseClient.js?v=20261228';
+
+  await requireAuth();
+  const db = {};
+  const PDF_PROXY_URL = 'https://muddy-mud-2bda.carped450.workers.dev/?url=';
+  let queue = [];
+  let queueIndex = -1;
+  let parsedSkaters = [];
+  let parsedFactor = 1.33;
+
+  function normalizePlannedElement(elementName) {
+    return String(elementName || '').split('+').map(part => {
+      const suffixMatch = part.match(/^(.*(?:Sp|Sq|Tw|Li|Ds))(?:.*)$/i);
+      if (suffixMatch) return suffixMatch[1];
+      const baseSuffixMatch = part.match(/^(.*(?:A|Lz|F|Lo|S|T)(?:q|<<|<|!|e|\*)*)b$/i);
+      return baseSuffixMatch ? baseSuffixMatch[1] : part;
+    }).join('+');
+  }
+
+  async function extractTextFromPDF(arrayBuffer) {
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    let fullText = '';
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+      const page = await pdf.getPage(pageNumber);
+      const content = await page.getTextContent();
+      const items = content.items;
+      items.sort((a, b) => b.transform[5] - a.transform[5]);
+      const lines = [];
+      let bonusColumnX = null;
+      let currentLine = [];
+      let currentY = items.length ? items[0].transform[5] : 0;
+      for (const item of items) {
+        if (Math.abs(item.transform[5] - currentY) > 4) {
+          currentLine.sort((a, b) => a.transform[4] - b.transform[4]);
+          lines.push({ text: currentLine.map(value => value.str).join(' '), items: currentLine });
+          currentLine = [];
+          currentY = item.transform[5];
+        }
+        currentLine.push(item);
+      }
+      if (currentLine.length) {
+        currentLine.sort((a, b) => a.transform[4] - b.transform[4]);
+        lines.push({ text: currentLine.map(value => value.str).join(' '), items: currentLine });
+      }
+      const positionedLines = lines.map(line => {
+        if (/Executed Elements/i.test(line.text) && /\bRef\./i.test(line.text)) {
+          const bonusItem = line.items.find(item => /^Bonus$/i.test(item.str.trim()));
+          bonusColumnX = bonusItem ? bonusItem.transform[4] : null;
+        }
+        if (bonusColumnX !== null) {
+          const bonusItem = line.items.find(item =>
+            Math.abs(item.transform[4] - bonusColumnX) <= 18
+            && /^1(?:\.00)?$/.test(item.str.trim())
+          );
+          if (bonusItem) return `${line.text} [BONUS]`;
+        }
+        return line.text;
+      });
+      fullText += positionedLines.join('\n') + '\n';
+    }
+    return fullText;
+  }
+
+  function parseISUProtocol(text) {
+    const lines = text.split('\n');
+    const skaters = [];
+    let currentSkater = null;
+    let pcsFactor = null;
+    const extractProtocolInfo = rest => {
+      const info = [];
+      for (const token of rest.trim().split(/\s+/)) {
+        if (/^\d+(?:\.\d+)?$/.test(token) || /^[-+]?\d/.test(token)) break;
+        for (const part of token.split(',').map(value => value.trim()).filter(Boolean)) {
+          if (/^b$/i.test(part) || /^F$/i.test(part)) continue;
+          if (!/^(?:<<|<|e|!|q|\*|V)+$/i.test(part)) return info.join(', ');
+          info.push(...part.match(/<<|<|e|!|q|\*|V/gi));
+        }
+      }
+      return info.join(', ');
+    };
+    const extractNumbers = value => (value.match(/-?\d+\.\d{2}|-?\d+(?![\d.])/g) || []).map(Number);
+    const extractElementScores = value => {
+      const scores = extractNumbers(value.replace(/x/g, ''));
+      if (value.includes('[BONUS]') && scores.length >= 4) scores.splice(scores.length - 2, 1);
+      return scores;
+    };
+    for (const rawLine of lines) {
+      const line = rawLine.trim().replace(/\s+/g, ' ');
+      if (!line) continue;
+      const skaterMatch = line.match(/^(\d+)\s*([\p{L}\p{M}\p{N}.\-'\/()\s]+?)(?:\s+((?:[^\s\d]{3}|AIN\d+))|([^\s\d]{2}))\s+(\d+)\s+[\d\.]+/iu);
+      if (skaterMatch) {
+        if (currentSkater) skaters.push(currentSkater);
+        currentSkater = {
+          id: '', stn: parseInt(skaterMatch[5]), skater: skaterMatch[2].trim(),
+          noc: skaterMatch[3] || skaterMatch[4], planned_elements: [], planned_info: [],
+          planned_falls: [], official_elements: [],
+          official_pcs: { composition: [], presentation: [], skatingSkills: [] }
+        };
+        continue;
+      }
+      if (!currentSkater) continue;
+      const expectedElNum = currentSkater.planned_elements.length + 1;
+      const elMatch = line.match(new RegExp(`^${expectedElNum}\\s*([A-Za-z0-9\\+\\*\\<\\>q\\!eV]+?)\\s+(.*)$`));
+      if (elMatch) {
+        const officialElementName = elMatch[1];
+        const scores = extractElementScores(elMatch[2]);
+        const infoStr = extractProtocolInfo(elMatch[2]);
+        currentSkater.planned_elements.push(normalizePlannedElement(officialElementName));
+        currentSkater.planned_info.push(scores[0] === 0 ? [infoStr, 'NV'].filter(Boolean).join(', ') : infoStr);
+        currentSkater.planned_falls.push(/(?:^|\s)F(?:\s|$)/.test(elMatch[2]));
+        if (scores.length >= 3) currentSkater.official_elements.push({
+          num: expectedElNum, name: officialElementName, bv: scores[0], goe: scores[1],
+          ref: scores[scores.length - 1], judges: scores.slice(2, scores.length - 1)
+        });
+        continue;
+      }
+      const pcsMatch = line.match(/^(Composition|Presentation|Skating Skills)\s+(.*)$/);
+      if (pcsMatch) {
+        const scores = extractNumbers(pcsMatch[2]);
+        if (scores.length >= 1) {
+          if (pcsFactor === null && scores[0] > 0) pcsFactor = scores[0];
+          const judges = scores.slice(1, scores.length - 1);
+          if (pcsMatch[1] === 'Composition') currentSkater.official_pcs.composition = judges;
+          if (pcsMatch[1] === 'Presentation') currentSkater.official_pcs.presentation = judges;
+          if (pcsMatch[1] === 'Skating Skills') currentSkater.official_pcs.skatingSkills = judges;
+        }
+      }
+    }
+    if (currentSkater) skaters.push(currentSkater);
+    return { skaters, pcsFactor };
+  }
+
+  function fileName(value) {
+    return String(value || '').replace(/\.pdf(?:\?.*)?$/i, '').split('/').pop() || 'ISU Event';
+  }
+
+  async function fetchProtocolPDF(url) {
+    const fetchPDF = async requestUrl => {
+      const response = await fetch(requestUrl, { credentials: 'omit' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.blob();
+    };
+    try { return await fetchPDF(url); }
+    catch (directError) {
+      try { return await fetchPDF(`${PDF_PROXY_URL}${encodeURIComponent(url)}`); }
+      catch (proxyError) { throw new Error(`PDF 讀取失敗：${directError.message} / ${proxyError.message}`); }
+    }
+  }
+
+  window.startQueue = async function() {
+    const files = Array.from(document.getElementById('pdf-files').files || []);
+    const urls = [...new Set(document.getElementById('pdf-urls').value.split(/[\n,\s]+/)
+      .map(value => value.trim()).filter(value => /^https?:\/\//i.test(value)))];
+    queue = [...files.map(file => ({ kind: 'file', file, label: file.name })),
+      ...urls.map(url => ({ kind: 'url', url, label: url }))];
+    if (queue.length === 0) {
+      alert('請選擇 PDF 或輸入 PDF URL。');
+      return;
+    }
+    queueIndex = 0;
+    await parseCurrent();
+  };
+
+  async function parseCurrent() {
+    if (queueIndex >= queue.length) {
+      document.getElementById('queue-status').textContent = '全部 PDF 已處理完成。';
+      document.getElementById('review-panel').classList.add('hidden');
+      return;
+    }
+    const item = queue[queueIndex];
+    document.getElementById('queue-status').textContent = `正在解析 ${queueIndex + 1}/${queue.length}: ${item.label}`;
+    try {
+      const blob = item.kind === 'file' ? item.file : await fetchProtocolPDF(item.url);
+      const rawText = await extractTextFromPDF(await blob.arrayBuffer());
+      const parsed = parseISUProtocol(rawText);
+      parsedSkaters = parsed.skaters;
+      parsedFactor = parsed.pcsFactor ?? 1.33;
+      if (parsedSkaters.length === 0) throw new Error('此 PDF 未找到選手資料。');
+      document.getElementById('event-name').value = fileName(item.label);
+      document.getElementById('pcs-factor').value = String(parsedFactor);
+      document.getElementById('parsed-count').textContent = `${parsedSkaters.length} 位選手已解析`;
+      document.getElementById('parsed-table').innerHTML = parsedSkaters.map(s => `
+        <tr><td>${s.stn}</td><td>${s.skater}</td><td>${s.noc}</td>
+        <td>${s.planned_elements.join(', ')}</td>
+        <td>${Object.values(s.official_pcs).map(values => values.length).join(' / ')}</td></tr>`).join('');
+      document.getElementById('review-panel').classList.remove('hidden');
+      document.getElementById('queue-status').textContent = `第 ${queueIndex + 1}/${queue.length} 筆等待確認`;
+    } catch (error) {
+      console.error(error);
+      alert(`解析失敗：${error.message}`);
+      queueIndex++;
+      await parseCurrent();
+    }
+  }
+
+  window.saveParsed = async function() {
+    const eventName = document.getElementById('event-name').value.trim();
+    const factor = parseFloat(document.getElementById('pcs-factor').value);
+    if (!eventName || !Number.isFinite(factor) || factor <= 0) {
+      alert('請輸入 Event Name 與有效 PCS Factor。');
+      return;
+    }
+    const btn = document.getElementById('save-btn');
+    btn.disabled = true;
+    btn.textContent = '儲存中...';
+    try {
+      const query = dbApi.query(dbApi.collection(db, 'scores'), dbApi.where('competition', '==', eventName));
+      const snapshot = await dbApi.getDocs(query);
+      const existing = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      for (const skater of parsedSkaters) {
+        const match = existing.find(item => Number(item.stn) === Number(skater.stn))
+          || existing.find(item => String(item.skater || '').trim().toLowerCase() === skater.skater.trim().toLowerCase());
+        const payload = {
+          competition: eventName, stn: skater.stn, skater: skater.skater, noc: skater.noc,
+          factor, planned_elements: skater.planned_elements, planned_info: skater.planned_info,
+          planned_falls: skater.planned_falls, official_elements: skater.official_elements,
+          official_pcs: skater.official_pcs
+        };
+        if (match) {
+          await dbApi.setDoc(dbApi.doc(db, 'scores', match.id), payload, { merge: true });
+        } else {
+          await dbApi.addDoc(dbApi.collection(db, 'scores'), payload);
+        }
+      }
+      alert(`✅ 已存入 ${parsedSkaters.length} 位選手至 ${eventName}`);
+      queueIndex++;
+      await parseCurrent();
+    } catch (error) {
+      console.error(error);
+      alert(`儲存失敗：${error.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '確認並存入 Supabase';
+    }
+  };
+</script>
+</body>
+</html>
