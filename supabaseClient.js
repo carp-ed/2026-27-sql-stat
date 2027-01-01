@@ -203,12 +203,14 @@ async function getLegacyRows(filters = []) {
         official_tes: entry.official_tes,
         official_pcs: entry.official_pcs,
         deductions: entry.deductions,
-        planned_elements: entryElements.map(item => item.element_name),
+        planned_elements: entryElements.map(item =>
+          item.planned_element_name || item.element_name
+        ),
         planned_info: entryElements.map(item => item.info),
         planned_falls: entryElements.map(item => item.fall),
         original_elements: entryElements.map(item => ({
           id: item.slot_index,
-          name: item.element_name,
+          name: item.planned_element_name || item.element_name,
           info: item.info,
           fall: item.fall
         })),
@@ -304,6 +306,7 @@ async function setDoc(target, payload) {
       return {
         entry_id: savedEntry.entry_id,
         slot_index: index + 1,
+        planned_element_name: payload.planned_elements?.[index] || '',
         element_name: parsed?.name ?? payload.planned_elements?.[index] ?? '',
         info: payload.planned_info?.[index] ?? '',
         fall: payload.planned_falls?.[index] ?? false,
@@ -545,6 +548,7 @@ export const supabaseLegacy = {
         const rows = sourceElements.map(row => ({
           entry_id: target.entry_id,
           slot_index: row.slot_index,
+          planned_element_name: row.planned_element_name || row.element_name,
           element_name: row.element_name,
           info: row.info,
           fall: row.fall,
