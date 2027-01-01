@@ -45,8 +45,14 @@
     <div id="review-panel" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 hidden">
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5">
         <div>
-          <label class="block text-sm font-bold text-slate-600 mb-2">Event Name</label>
-          <input type="text" id="event-name" class="input-field">
+          <label class="block text-sm font-bold text-slate-600 mb-2">Event Selection</label>
+          <select id="event-mode" onchange="onEventModeChange()" class="input-field">
+            <option value="no-protocol">No Protocol Events</option>
+            <option value="other">Other / Manual Event Name</option>
+          </select>
+          <select id="existing-event-select" onchange="onExistingEventChange()" class="input-field mt-2"></select>
+          <input type="text" id="event-name" oninput="window.refreshMatchPreview()" class="input-field mt-2 hidden" placeholder="輸入 event_setup 使用的正式賽事名稱">
+          <div id="event-status" class="text-xs font-bold text-slate-500 mt-2"></div>
         </div>
         <div>
           <label class="block text-sm font-bold text-slate-600 mb-2">PCS Factor</label>
@@ -59,7 +65,7 @@
       <div id="parsed-count" class="text-sm font-bold text-indigo-700 mb-3"></div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>#</th><th>Skater</th><th>NOC</th><th>Elements</th><th>Official PCS</th></tr></thead>
+          <thead><tr><th>#</th><th>Skater</th><th>NOC</th><th>Elements</th><th>Official PCS</th><th>Match Status</th></tr></thead>
           <tbody id="parsed-table"></tbody>
         </table>
       </div>
@@ -69,13 +75,159 @@
 <script type="module">
   import { requireAuth, supabaseLegacy as dbApi } from './supabaseClient.js?v=20261228';
 
-  await requireAuth();
   const db = {};
+  await requireAuth();
+  try {
+    await loadEventOptions();
+  } catch (error) {
+    console.error('Event options load failed:', error);
+    document.getElementById('event-status').textContent = 'Event list load failed; Other manual event name still available.';
+  }
   const PDF_PROXY_URL = 'https://muddy-mud-2bda.carped450.workers.dev/?url=';
   let queue = [];
   let queueIndex = -1;
   let parsedSkaters = [];
   let parsedFactor = 1.33;
+  let allEventNames = [];
+  let noProtocolEventNames = [];
+  let matchResults = [];
+
+  function normalizeName(value) {
+    return String(value || '').trim().toLowerCase();
+  }
+
+  function hasProtocolData(data) {
+    const officialElements = Array.isArray(data.official_elements) ? data.official_elements : [];
+    const hasOfficialElement = officialElements.some(element =>
+      element?.bv !== null && element?.bv !== undefined
+      || element?.goe !== null && element?.goe !== undefined
+      || (Array.isArray(element?.judges) && element.judges.length > 0)
+    );
+    const officialPcs = data.official_pcs && typeof data.official_pcs === 'object'
+      ? data.official_pcs
+      : {};
+    const hasOfficialPcs = Object.values(officialPcs).some(values =>
+      Array.isArray(values) && values.length > 0
+    );
+    return hasOfficialElement || hasOfficialPcs;
+  }
+
+  async function loadEventOptions() {
+    const snapshot = await dbApi.getDocs(dbApi.collection(db, 'scores'));
+    const eventMap = new Map();
+    snapshot.forEach(doc => {
+      const data = doc.data();
+      const eventName = String(data.competition || '').trim();
+      if (!eventName) return;
+      const current = eventMap.get(eventName) || { hasProtocol: false };
+      current.hasProtocol = current.hasProtocol || hasProtocolData(data);
+      eventMap.set(eventName, current);
+    });
+    allEventNames = Array.from(eventMap.keys()).sort((a, b) => a.localeCompare(b));
+    noProtocolEventNames = allEventNames.filter(name => !eventMap.get(name)?.hasProtocol);
+    populateExistingEventSelect();
+  }
+
+  function populateExistingEventSelect() {
+    const select = document.getElementById('existing-event-select');
+    select.innerHTML = '<option value="">-- 選擇沒有 Protocol 的賽事 --</option>';
+    noProtocolEventNames.forEach(name => select.appendChild(new Option(name, name)));
+    if (noProtocolEventNames.length === 0) {
+      select.innerHTML = '<option value="">目前沒有可選的 No Protocol Event</option>';
+    }
+  }
+
+  function getSelectedEventName() {
+    const mode = document.getElementById('event-mode').value;
+    return mode === 'no-protocol'
+      ? document.getElementById('existing-event-select').value
+      : document.getElementById('event-name').value.trim();
+  }
+
+  window.onEventModeChange = function() {
+    const mode = document.getElementById('event-mode').value;
+    const existingSelect = document.getElementById('existing-event-select');
+    const manualInput = document.getElementById('event-name');
+    const status = document.getElementById('event-status');
+    if (mode === 'no-protocol') {
+      existingSelect.classList.remove('hidden');
+      manualInput.classList.add('hidden');
+      manualInput.value = existingSelect.value;
+      status.textContent = '只列出尚未有 protocol official data 的 existing events。';
+    } else {
+      existingSelect.classList.add('hidden');
+      manualInput.classList.remove('hidden');
+      manualInput.value = '';
+      status.textContent = '手動輸入 event_setup 使用的正式賽事名稱。';
+    }
+    refreshMatchPreview();
+  };
+
+  window.onExistingEventChange = function() {
+    const eventName = document.getElementById('existing-event-select').value;
+    document.getElementById('event-name').value = eventName;
+    refreshMatchPreview();
+  };
+
+  function renderParsedTable() {
+    const table = document.getElementById('parsed-table');
+    table.innerHTML = parsedSkaters.map((skater, index) => {
+      const match = matchResults[index];
+      const statusClass = match?.type === 'conflict'
+        ? 'text-rose-700'
+        : match?.type === 'new'
+          ? 'text-amber-700'
+          : 'text-emerald-700';
+      return `
+        <tr><td>${skater.stn}</td><td>${skater.skater}</td><td>${skater.noc}</td>
+        <td>${skater.planned_elements.join(', ')}</td>
+        <td>${Object.values(skater.official_pcs).map(values => values.length).join(' / ')}</td>
+        <td class="font-bold ${statusClass}">${match?.label || '等待選擇賽事'}</td></tr>`;
+    }).join('');
+  }
+
+  async function refreshMatchPreview() {
+    const eventName = getSelectedEventName();
+    const status = document.getElementById('event-status');
+    if (!eventName) {
+      matchResults = parsedSkaters.map(() => ({ type: 'pending', label: '等待選擇賽事' }));
+      renderParsedTable();
+      status.textContent = '請先選擇或輸入 Event Name。';
+      return;
+    }
+    const mode = document.getElementById('event-mode').value;
+    if (mode === 'other' && allEventNames.includes(eventName) && !noProtocolEventNames.includes(eventName)) {
+      status.textContent = '警告：此 event 已有 protocol；確認後將覆寫 existing protocol data。';
+    } else if (mode === 'other' && allEventNames.includes(eventName)) {
+      status.textContent = '此 event 已存在且尚無 protocol，將對到 existing entries。';
+    } else if (mode === 'other') {
+      status.textContent = '此 event 尚不存在，保存後將建立新賽事。';
+    } else {
+      status.textContent = `已選擇 existing no-protocol event：${eventName}`;
+    }
+    try {
+      const query = dbApi.query(dbApi.collection(db, 'scores'), dbApi.where('competition', '==', eventName));
+      const snapshot = await dbApi.getDocs(query);
+      const existing = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      matchResults = parsedSkaters.map(skater => {
+        const stnMatches = existing.filter(item => Number(item.stn) === Number(skater.stn));
+        if (stnMatches.length > 1) return { type: 'conflict', label: `STN ${skater.stn} 重複，請修正資料` };
+        if (stnMatches.length === 1) return { type: 'stn', label: `STN matched → entry ${stnMatches[0].id}` };
+        const nameMatches = existing.filter(item =>
+          normalizeName(item.skater) === normalizeName(skater.skater)
+        );
+        if (nameMatches.length > 1) return { type: 'conflict', label: `Skater name 重複，請修正資料` };
+        if (nameMatches.length === 1) return { type: 'name', label: `Name matched → entry ${nameMatches[0].id}` };
+        return { type: 'new', label: 'New entry' };
+      });
+    } catch (error) {
+      console.error(error);
+      matchResults = parsedSkaters.map(() => ({ type: 'conflict', label: 'Match preview failed' }));
+    }
+    renderParsedTable();
+  }
+  window.refreshMatchPreview = refreshMatchPreview;
+  window.onEventModeChange();
 
   function normalizePlannedElement(elementName) {
     return String(elementName || '').split('+').map(part => {
@@ -245,13 +397,10 @@
       parsedSkaters = parsed.skaters;
       parsedFactor = parsed.pcsFactor ?? 1.33;
       if (parsedSkaters.length === 0) throw new Error('此 PDF 未找到選手資料。');
-      document.getElementById('event-name').value = fileName(item.label);
+      document.getElementById('event-name').value = getSelectedEventName();
       document.getElementById('pcs-factor').value = String(parsedFactor);
       document.getElementById('parsed-count').textContent = `${parsedSkaters.length} 位選手已解析`;
-      document.getElementById('parsed-table').innerHTML = parsedSkaters.map(s => `
-        <tr><td>${s.stn}</td><td>${s.skater}</td><td>${s.noc}</td>
-        <td>${s.planned_elements.join(', ')}</td>
-        <td>${Object.values(s.official_pcs).map(values => values.length).join(' / ')}</td></tr>`).join('');
+      await refreshMatchPreview();
       document.getElementById('review-panel').classList.remove('hidden');
       document.getElementById('queue-status').textContent = `第 ${queueIndex + 1}/${queue.length} 筆等待確認`;
     } catch (error) {
@@ -263,7 +412,7 @@
   }
 
   window.saveParsed = async function() {
-    const eventName = document.getElementById('event-name').value.trim();
+    const eventName = getSelectedEventName();
     const factor = parseFloat(document.getElementById('pcs-factor').value);
     if (!eventName || !Number.isFinite(factor) || factor <= 0) {
       alert('請輸入 Event Name 與有效 PCS Factor。');
@@ -273,12 +422,34 @@
     btn.disabled = true;
     btn.textContent = '儲存中...';
     try {
+      await refreshMatchPreview();
       const query = dbApi.query(dbApi.collection(db, 'scores'), dbApi.where('competition', '==', eventName));
       const snapshot = await dbApi.getDocs(query);
       const existing = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const conflicts = parsedSkaters.filter((skater, index) =>
+        matchResults[index]?.type === 'conflict'
+      );
+      if (conflicts.length > 0) {
+        alert(`有 ${conflicts.length} 位選手 STN/name 重複，請先修正資料後再儲存。`);
+        return;
+      }
+      const mode = document.getElementById('event-mode').value;
+      if (mode === 'other'
+        && allEventNames.includes(eventName)
+        && !noProtocolEventNames.includes(eventName)
+        && !confirm(`此 event 已有 protocol，確認覆寫 existing protocol data？`)) {
+        return;
+      }
       for (const skater of parsedSkaters) {
-        const match = existing.find(item => Number(item.stn) === Number(skater.stn))
-          || existing.find(item => String(item.skater || '').trim().toLowerCase() === skater.skater.trim().toLowerCase());
+        const stnMatches = existing.filter(item => Number(item.stn) === Number(skater.stn));
+        const nameMatches = existing.filter(item =>
+          normalizeName(item.skater) === normalizeName(skater.skater)
+        );
+        const match = stnMatches.length === 1
+          ? stnMatches[0]
+          : nameMatches.length === 1
+            ? nameMatches[0]
+            : null;
         const payload = {
           competition: eventName, stn: skater.stn, skater: skater.skater, noc: skater.noc,
           factor, planned_elements: skater.planned_elements, planned_info: skater.planned_info,
