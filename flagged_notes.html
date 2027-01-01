@@ -286,11 +286,14 @@
                             if (isLackInfo) globalStats[comp].lackInfoCount++;
                         }
                         
+                        const officialElementName = sData.official_elements?.[idx]?.name;
+                        const originalElementName = origElements[idx]?.name || el.name;
+                        const displayElementName = String(officialElementName || originalElementName || el.name || '').trim();
                         flaggedItemsByComp[comp].push({
                             skaterId: skaterId,
                             skaterLabel: `#${stn} ${sData.skater}`,
                             type: 'TES', id: el.id || (idx + 1),
-                            nameHtml: getHighlightedDiff(origElements[idx] ? origElements[idx].name : el.name, el.name),
+                            nameHtml: displayElementName,
                             scoreLabel: judgeSeat ? `Judge J${judgeSeat} EV` : 'My EV',
                             myEv: myEv, offMean: st.mean || '-',
                             diff: st.mean !== '' ? (diffVal > 0 ? `+${diffVal}` : diffVal) : '-',
