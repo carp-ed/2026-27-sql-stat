@@ -77,6 +77,10 @@
   import { requireAuth, supabaseLegacy as dbApi } from './supabaseClient.js?v=20270101';
 
   const db = {};
+  let allEventNames = [];
+  let noProtocolEventNames = [];
+  let matchResults = [];
+  let parsedSkaters = [];
   await requireAuth();
   try {
     await loadEventOptions();
@@ -88,11 +92,7 @@
   const PDF_PROXY_URL = 'https://muddy-mud-2bda.carped450.workers.dev/?url=';
   let queue = [];
   let queueIndex = -1;
-  let parsedSkaters = [];
   let parsedFactor = 1.33;
-  let allEventNames = [];
-  let noProtocolEventNames = [];
-  let matchResults = [];
 
   function normalizeName(value) {
     return String(value || '').trim().toLowerCase();
