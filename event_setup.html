@@ -81,6 +81,10 @@
                         <input type="number" id="build-factor" class="input-field text-indigo-900 text-lg" value="1.33" step="0.01">
                     </div>
                 </div>
+                <div class="mt-6">
+                    <label class="block text-xs font-bold text-slate-500 mb-1">Event Video URL</label>
+                    <input type="url" id="build-video" class="input-field text-indigo-900 font-mono text-sm" placeholder="https://www.youtube.com/...">
+                </div>
 
                 <div id="batch-generate-zone" class="mt-6 pt-6 border-t border-slate-100 grid grid-cols-12 gap-6 items-end">
                     <div class="col-span-8 text-sm font-bold text-slate-400">
@@ -378,6 +382,7 @@
         
         document.getElementById('build-comp-name').value = '';
         document.getElementById('build-factor').value = getPreferredFactor();
+        document.getElementById('build-video').value = '';
         document.getElementById('skater-forms-container').innerHTML = '';
         document.getElementById('editor-status').classList.add('hidden');
         document.getElementById('delete-btn').classList.add('hidden');
@@ -397,6 +402,7 @@
         activeEventName = compName;
         document.getElementById('build-comp-name').value = compName;
         document.getElementById('build-factor').value = factor || getPreferredFactor();
+        document.getElementById('build-video').value = await firebaseApi.getEventVideo(compName);
         
         document.getElementById('editor-status').classList.remove('hidden');
         document.getElementById('delete-btn').classList.remove('hidden');
@@ -645,7 +651,6 @@
                     <input type="number" id="form-${fId}-stn" value="${skaterData.stn || ''}" class="input-field text-center font-black text-indigo-600 bg-indigo-50 border-indigo-100">
                 </div>
             </div>
-            
             <div class="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
                 <table class="w-full text-left">
                     <thead>
@@ -697,6 +702,7 @@
         }
         const compName = document.getElementById('build-comp-name').value.trim();
         const factor = parseFloat(document.getElementById('build-factor').value);
+        const videoUrl = document.getElementById('build-video').value.trim();
 
         if (!compName) return alert("Please enter the Event Name.");
         if (!Number.isFinite(factor) || factor <= 0) return alert("Please enter a valid PCS factor greater than 0.");
@@ -835,6 +841,7 @@
             const rosterCount = document.querySelectorAll('#skater-forms-container .skater-form-block').length;
             updateGlobalEventSummary(compName, factor, rosterCount);
 
+            await firebaseApi.setEventVideo(compName, videoUrl);
             await loadEventForEdit(compName, factor);
 
         } catch (error) {
