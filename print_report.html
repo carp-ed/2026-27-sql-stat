@@ -218,13 +218,11 @@
 
             let tesHtml = '';
             let addUpMyGoe = 0;
-            let addUpLow = 0;
-            let addUpHigh = 0;
             let addUpMean = 0;
             let validMyGoeCount = 0;
-            let validLowCount = 0;
-            let validHighCount = 0;
             let validMeanCount = 0;
+            let judgeAddUps = [];
+            let judgeValidCounts = [];
             (data.elements || []).forEach((el, idx) => {
                 if (!el.name || el.name.trim() === '') return;
 
@@ -248,18 +246,15 @@
                     addUpMyGoe += displayMyGoe;
                     validMyGoeCount++;
                 }
-                if (stats.low !== null) {
-                    addUpLow += Math.round(stats.low);
-                    validLowCount++;
-                }
-                if (stats.high !== null) {
-                    addUpHigh += Math.round(stats.high);
-                    validHighCount++;
-                }
                 if (stats.mean !== null) {
                     addUpMean += stats.mean;
                     validMeanCount++;
                 }
+                offVals.forEach((value, judgeIndex) => {
+                    if (!Number.isFinite(value)) return;
+                    judgeAddUps[judgeIndex] = (judgeAddUps[judgeIndex] || 0) + value;
+                    judgeValidCounts[judgeIndex] = (judgeValidCounts[judgeIndex] || 0) + 1;
+                });
 
                 const elemKey = `elem_${idx}`;
                 let hasLackInfo = lackInfoFlags.includes(elemKey);
@@ -298,6 +293,11 @@
                     </tr>
                 `;
             });
+            const validJudgeAddUps = judgeAddUps.filter((_, judgeIndex) =>
+                (judgeValidCounts[judgeIndex] || 0) > 0
+            );
+            const addUpLow = validJudgeAddUps.length > 0 ? Math.min(...validJudgeAddUps) : null;
+            const addUpHigh = validJudgeAddUps.length > 0 ? Math.max(...validJudgeAddUps) : null;
             const addUpDiff = validMyGoeCount > 0 && validMeanCount > 0
                 ? addUpMyGoe - addUpMean
                 : null;
@@ -306,8 +306,8 @@
                     <td></td>
                     <td class="text-left font-black text-slate-900 uppercase tracking-widest pl-3">GOE add-up</td>
                     <td class="font-black text-indigo-700">${validMyGoeCount > 0 ? Math.round(addUpMyGoe) : '-'}</td>
-                    <td class="font-black text-slate-700">${validLowCount > 0 ? Math.round(addUpLow) : '-'}</td>
-                    <td class="font-black text-slate-700">${validHighCount > 0 ? Math.round(addUpHigh) : '-'}</td>
+                    <td class="font-black text-slate-700">${addUpLow !== null ? Math.round(addUpLow) : '-'}</td>
+                    <td class="font-black text-slate-700">${addUpHigh !== null ? Math.round(addUpHigh) : '-'}</td>
                     <td class="font-black text-blue-900">${validMeanCount > 0 ? addUpMean.toFixed(2) : '-'}</td>
                     <td class="font-black text-slate-700">${addUpDiff !== null ? (addUpDiff > 0 ? '+' : '') + addUpDiff.toFixed(2) : '-'}</td>
                 </tr>
