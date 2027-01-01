@@ -5,9 +5,6 @@
   <title>Maelstrom Control Center - Event Editor</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-  <!-- 引入 PDF.js 核心解碼引擎 -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>  
   <style>
     body { font-family: 'Inter', sans-serif; background-color: #f8fafc; margin: 0; overflow: hidden; }
     .hide-scrollbar::-webkit-scrollbar { display: none; }
@@ -25,13 +22,6 @@
   </style>
 </head>
 <body class="h-screen flex flex-col relative">
-
-    <!-- 全螢幕讀取遮罩 -->
-    <div id="loading-overlay" class="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[200] hidden flex-col items-center justify-center text-white">
-        <svg class="animate-spin h-16 w-16 text-indigo-500 mb-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-        <h2 class="text-2xl font-black tracking-widest uppercase mb-2">Parsing ISU Protocol...</h2>
-        <p class="text-slate-400 font-bold" id="loading-msg">Extracting data from PDF</p>
-    </div>
 
     <!-- 頂部標題與搜尋列 (Header) -->
 
@@ -56,13 +46,6 @@
         </div>
 
         <div class="flex items-center gap-3">
-            <input type="file" id="pdf-upload" accept="application/pdf" multiple class="hidden" onchange="handlePDFUpload(event)">
-            <button onclick="openProtocolImport()" class="bg-rose-600 hover:bg-rose-700 text-white font-black py-2 px-5 rounded-lg shadow-md hover:shadow-lg transition-all flex items-center gap-2">
-                <span>📄 IMPORT PROTOCOLS</span>
-            </button>
-            <button onclick="document.getElementById('pdf-upload').click()" class="bg-white hover:bg-slate-50 text-slate-700 font-bold py-2 px-4 rounded-lg border border-slate-300 transition-all">
-                Upload PDFs
-            </button>
             <button onclick="createNewEvent()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-5 rounded-lg shadow-md hover:shadow-lg transition-all flex items-center gap-2">
                 <span>+ NEW EVENT</span>
             </button>
@@ -139,89 +122,6 @@
         </div>
     </div>
 
-    <!-- 多網址匯入佇列 -->
-    <div id="protocol-import-modal" class="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-[280] hidden items-center justify-center p-6" role="dialog" aria-modal="true" aria-labelledby="protocol-import-title">
-        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-                <div>
-                    <h2 id="protocol-import-title" class="text-xl font-black text-slate-800">Import Protocol Queue</h2>
-                    <p class="text-sm text-slate-500 font-semibold mt-1">Paste one PDF URL per line. Each protocol will be reviewed before saving. URLs are fetched directly when CORS permits it; otherwise, a configured PDF proxy is used.</p>
-                </div>
-                <button type="button" onclick="closeProtocolImport()" class="text-2xl text-slate-400 hover:text-slate-700 px-2" aria-label="Close">&times;</button>
-            </div>
-
-            <div class="p-6 flex flex-col gap-5 overflow-y-auto">
-                <div>
-                    <label for="protocol-url-list" class="block text-sm font-bold text-slate-600 mb-2">PDF URLs</label>
-                    <textarea id="protocol-url-list" rows="6" class="input-field resize-y font-mono text-sm" placeholder="https://example.com/protocol-1.pdf&#10;https://example.com/protocol-2.pdf"></textarea>
-                    <p id="protocol-url-error" class="text-sm text-rose-600 font-semibold mt-2 hidden"></p>
-                </div>
-
-                <div id="protocol-queue-list" class="hidden flex flex-col gap-2"></div>
-
-                <div class="flex gap-3">
-                    <button type="button" onclick="closeProtocolImport()" class="flex-1 border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold py-3 rounded-xl">
-                        Cancel
-                    </button>
-                    <button type="button" onclick="startProtocolQueue()" id="start-queue-btn" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-black py-3 rounded-xl">
-                        Start Queue
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- PDF 匯入預覽與確認 -->
-    <div id="pdf-review-modal" class="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-[300] hidden items-center justify-center p-6" role="dialog" aria-modal="true" aria-labelledby="pdf-review-title">
-        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-6xl h-[90vh] flex flex-col overflow-hidden">
-            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-                <div>
-                    <h2 id="pdf-review-title" class="text-xl font-black text-slate-800">Review Imported Protocol</h2>
-                    <p id="pdf-review-file" class="text-sm text-slate-500 font-semibold mt-1"></p>
-                </div>
-                <button type="button" onclick="cancelPDFImport()" class="text-2xl text-slate-400 hover:text-slate-700 px-2" aria-label="Close">&times;</button>
-            </div>
-
-            <div class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
-                <div id="pdf-preview-container" class="bg-slate-100 border-r border-slate-200 min-h-0 overflow-auto flex flex-col items-center gap-4 p-4">
-                    <div id="pdf-preview-loading" class="text-slate-500 font-bold py-20">Loading PDF preview...</div>
-                    <iframe id="pdf-preview" title="PDF preview" class="hidden w-full h-full min-h-[70vh] border-0 bg-white"></iframe>
-                </div>
-
-                <div class="p-6 flex flex-col gap-5 overflow-y-auto">
-                    <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4">
-                        <div class="text-xs font-black text-emerald-700 uppercase tracking-widest">Parsed Successfully</div>
-                        <div id="pdf-review-count" class="text-2xl font-black text-emerald-900 mt-1"></div>
-                    </div>
-
-                    <div>
-                        <label for="pdf-event-name" class="block text-sm font-bold text-slate-600 mb-2">Event Name <span class="text-rose-500">*</span></label>
-                        <input type="text" id="pdf-event-name" class="input-field text-lg" maxlength="120" placeholder="Enter event name">
-                        <p id="pdf-event-name-error" class="text-sm text-rose-600 font-semibold mt-2 hidden">Please enter an event name.</p>
-                    </div>
-
-                    <div>
-                        <label for="pdf-factor" class="block text-sm font-bold text-slate-600 mb-2">PCS Factor</label>
-                        <input type="number" id="pdf-factor" class="input-field text-lg" min="0" step="0.01">
-                        <p class="text-xs text-slate-400 font-semibold mt-2">This value becomes your default for future protocol imports.</p>
-                    </div>
-
-                    <div class="text-sm text-slate-500 leading-relaxed">
-                        Confirm the PDF preview and event name before importing the parsed roster into the editor.
-                    </div>
-
-                    <div class="mt-auto flex gap-3">
-                        <button type="button" id="pdf-review-secondary-btn" onclick="cancelPDFImport()" class="flex-1 border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold py-3 rounded-xl">
-                            Cancel
-                        </button>
-                        <button type="button" onclick="confirmPDFImport()" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-black py-3 rounded-xl">
-                            Confirm Import
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
 
 <script>
     let db = null;
@@ -231,11 +131,6 @@
     let activeEventName = null;
     let formCounter = 0; 
     let currentLoadedSkaters = [];
-    let pendingPDFImport = null;
-    let protocolQueue = [];
-    let protocolQueueIndex = -1;
-    let protocolQueueActive = false;
-    let protocolQueueRosterCache = new Map();
     let globalEventsCacheUpdatedAt = 0;
     const GLOBAL_EVENT_CACHE_KEY = 'ISU_GLOBAL_EVENT_CACHE';
     const GLOBAL_EVENT_CACHE_TTL_MS = 15 * 60 * 1000;
@@ -246,7 +141,6 @@
     }
 
     const DEFAULT_FACTOR = 1.33;
-    const PDF_PROXY_URL = 'https://muddy-mud-2bda.carped450.workers.dev/?url=';
 
     function normalizePlannedElement(elementName) {
         return String(elementName || '')
@@ -298,486 +192,6 @@
     // ==========================================
     // 🧠 網頁版 PDF 文字精準對齊與解碼引擎
     // ==========================================
-    async function extractTextFromPDF(arrayBuffer) {
-        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-        let fullText = "";
-        
-        for (let i = 1; i <= pdf.numPages; i++) {
-            const page = await pdf.getPage(i);
-            const content = await page.getTextContent();
-            const items = content.items;
-
-            items.sort((a, b) => b.transform[5] - a.transform[5]);
-
-            const lines = [];
-            let currentLine = [];
-            let currentY = items.length > 0 ? items[0].transform[5] : 0;
-
-            for (const item of items) {
-                if (Math.abs(item.transform[5] - currentY) > 4) {
-                    currentLine.sort((a, b) => a.transform[4] - b.transform[4]);
-                    lines.push({ text: currentLine.map(i => i.str).join(" "), items: currentLine });
-                    currentLine = [];
-                    currentY = item.transform[5];
-                }
-                currentLine.push(item);
-            }
-            if (currentLine.length > 0) {
-                currentLine.sort((a, b) => a.transform[4] - b.transform[4]);
-                lines.push({ text: currentLine.map(i => i.str).join(" "), items: currentLine });
-            }
-            let bonusColumnX = null;
-            const positionedLines = lines.map(line => {
-                if (/Executed Elements/i.test(line.text) && /\bRef\./i.test(line.text)) {
-                    const bonusItem = line.items.find(item => /^Bonus$/i.test(item.str.trim()));
-                    bonusColumnX = bonusItem ? bonusItem.transform[4] : null;
-                }
-
-                if (bonusColumnX !== null) {
-                    const bonusItem = line.items.find(item =>
-                        Math.abs(item.transform[4] - bonusColumnX) <= 18
-                        && /^1(?:\.00)?$/.test(item.str.trim())
-                    );
-                    if (bonusItem) return `${line.text} [BONUS]`;
-                }
-                return line.text;
-            });
-            fullText += positionedLines.join("\n") + "\n";
-        }
-        return fullText;
-    }
-
-    function parseISUProtocol(text) {
-        const lines = text.split('\n');
-        const skaters = [];
-        let currentSkater = null;
-        let pcsFactor = null;
-
-        const extractProtocolInfo = (rest) => {
-            const info = [];
-            const tokens = rest.trim().split(/\s+/);
-
-            for (const token of tokens) {
-                if (/^\d+(?:\.\d+)?$/.test(token) || /^[-+]?\d/.test(token)) break;
-
-                const parts = token.split(',').map(value => value.trim()).filter(Boolean);
-                for (const part of parts) {
-                    if (/^b$/i.test(part)) continue;
-                    if (/^F$/i.test(part)) continue;
-                    if (!/^(?:<<|<|e|!|q|\*|V)+$/i.test(part)) return info.join(', ');
-                    info.push(...part.match(/<<|<|e|!|q|\*|V/gi));
-                }
-            }
-
-            return info.join(', ');
-        };
-
-        const extractNumbers = (value) => (value.match(/-?\d+\.\d{2}|-?\d+(?![\d.])/g) || []).map(Number);
-        const extractElementScores = (value) => {
-            const scores = extractNumbers(value.replace(/x/g, ''));
-            if (value.includes('[BONUS]') && scores.length >= 4) {
-                scores.splice(scores.length - 2, 1);
-            }
-            return scores;
-        };
-
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i].trim().replace(/\s+/g, ' ');
-            if (!line) continue;
-
-            // 相容 2-3 碼 NOC（例如 WA）、AIN1、AIN2 等特殊編碼
-            const skaterMatch = line.match(/^(\d+)\s*([\p{L}\p{M}\p{N}.\-'\/()\s]+?)(?:\s+((?:[^\s\d]{3}|AIN\d+))|([^\s\d]{2}))\s+(\d+)\s+[\d\.]+/iu);
-            if (skaterMatch) {
-                if (currentSkater) skaters.push(currentSkater);
-                currentSkater = {
-                    id: "",
-                    stn: parseInt(skaterMatch[5]),
-                    skater: skaterMatch[2].trim(),
-                    noc: (skaterMatch[3] || skaterMatch[4]),
-                    planned_elements: [],
-                    planned_info: [],
-                    planned_falls: [],
-                    official_elements: [],
-                    official_pcs: { composition: [], presentation: [], skatingSkills: [] }
-                };
-                continue;
-            }
-
-            if (!currentSkater) continue;
-
-            const expectedElNum = currentSkater.planned_elements.length + 1;
-            const elMatch = line.match(new RegExp(`^${expectedElNum}\\s*([A-Za-z0-9\\+\\*\\<\\>q\\!eV]+?)\\s+(.*)$`));
-            if (elMatch) {
-                const elNum = expectedElNum;
-                const officialElementName = elMatch[1];
-                const elName = normalizePlannedElement(officialElementName);
-                const hasFall = /(?:^|\s)F(?:\s|$)/.test(elMatch[2]);
-                const scores = extractElementScores(elMatch[2]);
-
-                const infoStr = extractProtocolInfo(elMatch[2]);
-                
-                currentSkater.planned_elements.push(elName);
-                currentSkater.planned_info.push(scores[0] === 0
-                    ? [infoStr, 'NV'].filter(Boolean).join(', ')
-                    : infoStr);
-                currentSkater.planned_falls.push(hasFall);
-
-                if (scores.length >= 3) {
-                    currentSkater.official_elements.push({
-                        num: elNum,
-                        name: officialElementName,
-                        bv: scores[0],
-                        goe: scores[1],
-                        ref: scores[scores.length - 1],
-                        judges: scores.slice(2, scores.length - 1)
-                    });
-                }
-                continue;
-            }
-
-            const pcsMatch = line.match(/^(Composition|Presentation|Skating Skills)\s+(.*)$/);
-            if (pcsMatch) {
-                const category = pcsMatch[1];
-                const scores = extractNumbers(pcsMatch[2]);
-                if (scores.length >= 1) {
-                    if (pcsFactor === null && Number.isFinite(scores[0]) && scores[0] > 0) {
-                        pcsFactor = scores[0];
-                    }
-                    const judges = scores.slice(1, scores.length - 1);
-                    if (category === 'Composition') currentSkater.official_pcs.composition = judges;
-                    if (category === 'Presentation') currentSkater.official_pcs.presentation = judges;
-                    if (category === 'Skating Skills') currentSkater.official_pcs.skatingSkills = judges;
-                }
-            }
-        }
-        if (currentSkater) skaters.push(currentSkater);
-        return { skaters, pcsFactor };
-    }
-
-    function parseProtocolURLs(rawValue) {
-        return [...new Set(rawValue
-            .split(/[\n,\s]+/)
-            .map(value => value.trim())
-            .filter(Boolean)
-            .filter(value => {
-                try {
-                    const url = new URL(value);
-                    return url.protocol === 'http:' || url.protocol === 'https:';
-                } catch {
-                    return false;
-                }
-            }))];
-    }
-
-    window.openProtocolImport = function() {
-        const modal = document.getElementById('protocol-import-modal');
-        modal.classList.remove('hidden');
-        modal.classList.add('flex');
-        document.getElementById('protocol-url-list').focus();
-    };
-
-    window.closeProtocolImport = function(preserveQueue = false) {
-        if (protocolQueueActive && !preserveQueue) {
-            protocolQueueActive = false;
-            protocolQueue = [];
-            protocolQueueIndex = -1;
-            protocolQueueRosterCache.clear();
-        }
-        const modal = document.getElementById('protocol-import-modal');
-        modal.classList.add('hidden');
-        modal.classList.remove('flex');
-    };
-
-    function renderProtocolQueue() {
-        const list = document.getElementById('protocol-queue-list');
-        list.innerHTML = '';
-        list.classList.remove('hidden');
-
-        protocolQueue.forEach((item, index) => {
-            const statusClasses = {
-                pending: 'bg-slate-100 text-slate-600',
-                parsing: 'bg-indigo-100 text-indigo-700',
-                review: 'bg-amber-100 text-amber-700',
-                done: 'bg-emerald-100 text-emerald-700',
-                skipped: 'bg-slate-100 text-slate-500',
-                failed: 'bg-rose-100 text-rose-700'
-            };
-            const row = document.createElement('div');
-            row.className = `flex items-center gap-3 rounded-xl border border-slate-200 p-3 ${index === protocolQueueIndex ? 'ring-2 ring-indigo-200' : ''}`;
-            row.innerHTML = `
-                <span class="text-xs font-black text-slate-400 w-6">${index + 1}</span>
-                <span class="flex-1 truncate text-sm font-semibold text-slate-700" title="${item.label.replace(/"/g, '&quot;')}">${item.label.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>
-                <span class="text-[10px] font-black uppercase tracking-wider rounded-full px-2 py-1 ${statusClasses[item.status]}">${item.status}</span>
-            `;
-            list.appendChild(row);
-        });
-    }
-
-    window.startProtocolQueue = function() {
-        const rawValue = document.getElementById('protocol-url-list').value;
-        const urls = parseProtocolURLs(rawValue);
-        const error = document.getElementById('protocol-url-error');
-
-        if (urls.length === 0) {
-            error.textContent = 'Please enter at least one valid HTTP or HTTPS PDF URL.';
-            error.classList.remove('hidden');
-            return;
-        }
-
-        error.classList.add('hidden');
-        protocolQueue = urls.map(url => ({ kind: 'url', url, label: url, status: 'pending', error: '' }));
-        beginProtocolQueue();
-    };
-
-    function beginProtocolQueue() {
-        protocolQueueIndex = 0;
-        protocolQueueActive = true;
-        protocolQueueRosterCache.clear();
-        renderProtocolQueue();
-        document.getElementById('protocol-url-list').disabled = true;
-        document.getElementById('start-queue-btn').disabled = true;
-        document.getElementById('start-queue-btn').textContent = 'Queue Running...';
-        closeProtocolImport(true);
-        processNextProtocolQueueItem();
-    }
-
-    async function processNextProtocolQueueItem() {
-        if (!protocolQueueActive) return;
-
-        if (protocolQueueIndex >= protocolQueue.length) {
-            finishProtocolQueue();
-            return;
-        }
-
-        const item = protocolQueue[protocolQueueIndex];
-        item.status = 'parsing';
-        renderProtocolQueue();
-        document.getElementById('loading-overlay').style.display = 'flex';
-        document.getElementById('loading-msg').innerText =
-            `${item.kind === 'file' ? 'Reading' : 'Fetching'} queue item ${protocolQueueIndex + 1} of ${protocolQueue.length}...`;
-
-        let shouldContinueAfterFailure = false;
-        try {
-            if (item.kind === 'file') {
-                item.objectUrl = URL.createObjectURL(item.file);
-                await reviewPDFData(await item.file.arrayBuffer(), item.file.name, {
-                    queueItem: item,
-                    objectUrl: item.objectUrl
-                });
-            } else {
-                const blob = await fetchProtocolPDF(item.url);
-                await reviewPDFData(await blob.arrayBuffer(), item.url, { queueItem: item, sourceUrl: item.url });
-            }
-        } catch (error) {
-            console.error(error);
-            item.status = 'failed';
-            item.error = error.message;
-            renderProtocolQueue();
-            alert(`無法解析第 ${protocolQueueIndex + 1} 筆 PDF：\n${error.message}`);
-            if (item.objectUrl) {
-                URL.revokeObjectURL(item.objectUrl);
-                item.objectUrl = null;
-            }
-            shouldContinueAfterFailure = true;
-        } finally {
-            document.getElementById('loading-overlay').style.display = 'none';
-            if (shouldContinueAfterFailure) {
-                protocolQueueIndex++;
-                processNextProtocolQueueItem();
-            }
-        }
-
-        function finishProtocolQueue() {
-            protocolQueueActive = false;
-            protocolQueueIndex = -1;
-            document.getElementById('save-db-btn').innerText = 'Save Roster Updates';
-            document.getElementById('protocol-url-list').disabled = false;
-            document.getElementById('start-queue-btn').disabled = false;
-            document.getElementById('start-queue-btn').textContent = 'Start Queue';
-            renderProtocolQueue();
-            closeProtocolImport(true);
-            protocolQueueRosterCache.clear();
-            alert(`✅ 已完成 ${protocolQueue.length} 筆 Protocol 匯入。`);
-        }
-
-        async function fetchProtocolPDF(url) {
-            const fetchPDF = async (requestUrl) => {
-                const response = await fetch(requestUrl, { credentials: 'omit' });
-                if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
-
-                const contentType = response.headers.get('content-type') || '';
-                if (!contentType.includes('pdf') && !url.toLowerCase().split('?')[0].endsWith('.pdf')) {
-                    throw new Error('The URL did not return a PDF document.');
-                }
-
-                return response.blob();
-            };
-
-            try {
-                return await fetchPDF(url);
-            } catch (directError) {
-                if (!PDF_PROXY_URL) {
-                    throw new Error(
-                        `無法直接讀取 PDF。來源網站可能未允許瀏覽器跨域讀取（CORS）。${directError.message}`
-                    );
-                }
-
-                const proxyUrl = `${PDF_PROXY_URL}${encodeURIComponent(url)}`;
-                try {
-                    return await fetchPDF(proxyUrl);
-                } catch (proxyError) {
-                    throw new Error(`直接讀取與 PDF Proxy 都失敗：${proxyError.message}`);
-                }
-            }
-        }
-    }
-
-    async function reviewPDFData(arrayBuffer, sourceName, options = {}) {
-        document.getElementById('loading-msg').innerText = 'Decoding PDF & Aligning Tables...';
-        const rawText = await extractTextFromPDF(arrayBuffer);
-
-        document.getElementById('loading-msg').innerText = 'Parsing ISU Scores & Elements...';
-        const parsedProtocol = parseISUProtocol(rawText);
-        const parsedSkaters = parsedProtocol.skaters;
-        if (parsedSkaters.length === 0) throw new Error("No Skater data found in this PDF.");
-
-        closePDFReview(false);
-        const sourceFileName = sourceName.replace(/\.pdf(?:\?.*)?$/i, '').split('/').pop();
-        const defaultName = options.queueItem
-            ? sourceFileName || 'ISU Event'
-            : document.getElementById('build-comp-name').value.trim()
-                || sourceFileName
-                || 'ISU Event';
-
-        pendingPDFImport = {
-            parsedSkaters,
-            objectUrl: options.objectUrl || null,
-            queueItem: options.queueItem || null
-        };
-        if (pendingPDFImport.queueItem) pendingPDFImport.queueItem.status = 'review';
-        renderProtocolQueue();
-        renderPDFPreview(options.sourceUrl || options.objectUrl);
-        document.getElementById('pdf-review-file').textContent = sourceName;
-        document.getElementById('pdf-review-count').textContent =
-            `${parsedSkaters.length} skater${parsedSkaters.length === 1 ? '' : 's'} parsed`;
-        document.getElementById('pdf-event-name').value = defaultName;
-        document.getElementById('pdf-factor').value =
-            parsedProtocol.pcsFactor ?? getPreferredFactor();
-        document.getElementById('pdf-event-name-error').classList.add('hidden');
-        document.getElementById('pdf-review-secondary-btn').textContent =
-            pendingPDFImport.queueItem ? 'Skip & Continue' : 'Cancel';
-
-        const modal = document.getElementById('pdf-review-modal');
-        modal.classList.remove('hidden');
-        modal.classList.add('flex');
-        document.getElementById('pdf-event-name').focus();
-    }
-
-    function renderPDFPreview(sourceUrl) {
-        const loading = document.getElementById('pdf-preview-loading');
-        const iframe = document.getElementById('pdf-preview');
-        iframe.removeAttribute('src');
-        loading.classList.remove('hidden');
-
-        if (sourceUrl) {
-            iframe.src = sourceUrl;
-            loading.classList.add('hidden');
-            iframe.classList.remove('hidden');
-        }
-    }
-
-    window.handlePDFUpload = async function(event) {
-        const files = Array.from(event.target.files || []);
-        if (files.length === 0) return;
-
-        const invalidFiles = files.filter(file => file.type && file.type !== 'application/pdf');
-        if (invalidFiles.length > 0) {
-            alert("Please select PDF files only.");
-            event.target.value = '';
-            return;
-        }
-
-        protocolQueue = files.map(file => ({
-            kind: 'file',
-            file,
-            label: file.name,
-            status: 'pending',
-            error: ''
-        }));
-        renderProtocolQueue();
-        beginProtocolQueue();
-        event.target.value = '';
-    };
-
-    function closePDFReview(advanceQueue) {
-        if (pendingPDFImport?.queueItem && protocolQueueActive) {
-            if (advanceQueue) {
-                pendingPDFImport.queueItem.status = 'skipped';
-                protocolQueueIndex++;
-            }
-        }
-        if (pendingPDFImport?.objectUrl) URL.revokeObjectURL(pendingPDFImport.objectUrl);
-        if (pendingPDFImport?.queueItem?.objectUrl) {
-            pendingPDFImport.queueItem.objectUrl = null;
-        }
-        pendingPDFImport = null;
-        document.getElementById('pdf-preview').removeAttribute('src');
-        document.getElementById('pdf-preview').classList.add('hidden');
-        document.getElementById('pdf-preview-loading').textContent = 'Loading PDF preview...';
-
-        const modal = document.getElementById('pdf-review-modal');
-        modal.classList.add('hidden');
-        modal.classList.remove('flex');
-
-        if (protocolQueueActive && advanceQueue) {
-            renderProtocolQueue();
-            processNextProtocolQueueItem();
-        }
-    }
-
-    window.cancelPDFImport = function() {
-        closePDFReview(true);
-    };
-
-    window.confirmPDFImport = function() {
-        const eventNameInput = document.getElementById('pdf-event-name');
-        const eventName = eventNameInput.value.trim();
-        if (!eventName) {
-            document.getElementById('pdf-event-name-error').classList.remove('hidden');
-            eventNameInput.focus();
-            return;
-        }
-
-        if (!pendingPDFImport) return;
-
-        const factor = parseFloat(document.getElementById('pdf-factor').value);
-        if (!Number.isFinite(factor) || factor <= 0) {
-            alert('Please enter a valid PCS factor greater than 0.');
-            document.getElementById('pdf-factor').focus();
-            return;
-        }
-
-        rememberPreferredFactor(factor);
-        activeEventName = eventName;
-        document.getElementById('build-comp-name').value = eventName;
-        document.getElementById('build-factor').value = factor;
-        currentLoadedSkaters = pendingPDFImport.parsedSkaters;
-
-        document.getElementById('skater-forms-container').innerHTML = '';
-        formCounter = 0;
-
-        currentLoadedSkaters.forEach(skater => {
-            formCounter++;
-            renderSingleSkaterForm(skater, true);
-        });
-
-        closePDFReview(false);
-        setPanelState('builder');
-        if (protocolQueueActive) {
-            document.getElementById('save-db-btn').innerText = 'Save & Continue Queue';
-        }
-        alert(`✅ 成功匯入 ${currentLoadedSkaters.length} 位選手資料與官方成績！\n\n確認無誤後請按下最下方的【SAVE】寫入資料庫。`);
-    };
 
     // ==========================================
     // 🔍 頂部搜尋列邏輯
@@ -1322,9 +736,7 @@
                 !form.getAttribute('data-doc-id')
                 && form.querySelector('[id$="-name"]').value.trim()
             );
-            let existingByStn = protocolQueueActive
-                ? protocolQueueRosterCache.get(compName)
-                : null;
+            let existingByStn = null;
 
             if (!existingByStn && needsExistingLookup) {
                 const q = firebaseApi.query(
@@ -1346,7 +758,6 @@
                         existingByStn.set(stn, { id: document.id, data });
                     }
                 });
-                if (protocolQueueActive) protocolQueueRosterCache.set(compName, existingByStn);
             }
 
             const savePromises = formList.map(async (form) => {
@@ -1408,16 +819,9 @@
                 if (existing) {
                     updateCount++;
                     await firebaseApi.setDoc(firebaseApi.doc(db, "scores", existing.id), skaterObj, { merge: true });
-                    if (protocolQueueActive) {
-                        for (const [existingStn, record] of existingByStn) {
-                            if (record.id === existing.id && existingStn !== stnVal) existingByStn.delete(existingStn);
-                        }
-                        existingByStn.set(stnVal, { id: existing.id, data: skaterObj });
-                    }
                 } else {
                     addCount++;
                     const newDoc = await firebaseApi.addDoc(firebaseApi.collection(db, "scores"), skaterObj);
-                    if (protocolQueueActive) existingByStn?.set(stnVal, { id: newDoc.id, data: skaterObj });
                 }
             });
 
@@ -1431,18 +835,7 @@
             const rosterCount = document.querySelectorAll('#skater-forms-container .skater-form-block').length;
             updateGlobalEventSummary(compName, factor, rosterCount);
 
-            if (protocolQueueActive && pendingPDFImport === null) {
-                const queueItem = protocolQueue[protocolQueueIndex];
-                if (queueItem) {
-                    queueItem.status = 'done';
-                    protocolQueueIndex++;
-                }
-                renderProtocolQueue();
-                document.getElementById('save-db-btn').innerText = 'Save Roster Updates';
-                processNextProtocolQueueItem();
-            } else {
-                await loadEventForEdit(compName, factor);
-            }
+            await loadEventForEdit(compName, factor);
 
         } catch (error) {
             console.error("儲存失敗:", error);
