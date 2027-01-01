@@ -53,6 +53,7 @@
           <select id="existing-event-select" onchange="onExistingEventChange()" class="input-field mt-2"></select>
           <input type="text" id="event-name" oninput="window.refreshMatchPreview()" class="input-field mt-2 hidden" placeholder="輸入 event_setup 使用的正式賽事名稱">
           <div id="event-status" class="text-xs font-bold text-slate-500 mt-2"></div>
+          <div id="event-option-count" class="text-xs font-bold text-indigo-600 mt-1"></div>
         </div>
         <div>
           <label class="block text-sm font-bold text-slate-600 mb-2">PCS Factor</label>
@@ -73,7 +74,7 @@
   </div>
 
 <script type="module">
-  import { requireAuth, supabaseLegacy as dbApi } from './supabaseClient.js?v=20261228';
+  import { requireAuth, supabaseLegacy as dbApi } from './supabaseClient.js?v=20270101';
 
   const db = {};
   await requireAuth();
@@ -82,6 +83,7 @@
   } catch (error) {
     console.error('Event options load failed:', error);
     document.getElementById('event-status').textContent = 'Event list load failed; Other manual event name still available.';
+    document.getElementById('event-option-count').textContent = `Event list load failed: ${error.message || error}`;
   }
   const PDF_PROXY_URL = 'https://muddy-mud-2bda.carped450.workers.dev/?url=';
   let queue = [];
@@ -126,6 +128,8 @@
     allEventNames = Array.from(eventMap.keys()).sort((a, b) => a.localeCompare(b));
     noProtocolEventNames = allEventNames.filter(name => !eventMap.get(name)?.hasProtocol);
     populateExistingEventSelect();
+    document.getElementById('event-option-count').textContent =
+      `Loaded ${allEventNames.length} events / ${noProtocolEventNames.length} no-protocol events`;
   }
 
   function populateExistingEventSelect() {
@@ -361,17 +365,27 @@
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return response.blob();
     };
+    let directError;
     try { return await fetchPDF(url); }
-    catch (directError) {
+    catch (error) {
+      directError = error;
       try { return await fetchPDF(`${PDF_PROXY_URL}${encodeURIComponent(url)}`); }
-      catch (proxyError) { throw new Error(`PDF 讀取失敗：${directError.message} / ${proxyError.message}`); }
+      catch (proxyError) {
+        throw new Error(`PDF 讀取失敗：direct=${directError.message} / proxy=${proxyError.message}`);
+      }
     }
   }
 
   window.startQueue = async function() {
     const files = Array.from(document.getElementById('pdf-files').files || []);
-    const urls = [...new Set(document.getElementById('pdf-urls').value.split(/[\n,\s]+/)
-      .map(value => value.trim()).filter(value => /^https?:\/\//i.test(value)))];
+    const rawUrlValue = document.getElementById('pdf-urls').value.trim();
+    const urls = [...new Set(rawUrlValue
+      .split(/\r?\n/)
+      .map(value => value.trim())
+      .filter(Boolean)
+      .flatMap(line => line.split(/,\s*(?=https?:\/\/)/i))
+      .map(value => value.trim())
+      .filter(value => /^https?:\/\/\S+$/i.test(value)))];
     queue = [...files.map(file => ({ kind: 'file', file, label: file.name })),
       ...urls.map(url => ({ kind: 'url', url, label: url }))];
     if (queue.length === 0) {
@@ -379,6 +393,7 @@
       return;
     }
     queueIndex = 0;
+    document.getElementById('queue-status').textContent = `已建立 ${queue.length} 個解析項目`;
     await parseCurrent();
   };
 
