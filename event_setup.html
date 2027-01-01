@@ -179,7 +179,7 @@
 
     async function initializeFirebase() {
         try {
-            const supabaseModule = await import("./supabaseClient.js?v=20261228");
+            const supabaseModule = await import("./supabaseClient.js?v=20270101");
             const session = await supabaseModule.requireAuth();
             if (!session) throw new Error("Authentication required");
             db = {};
@@ -402,7 +402,14 @@
         activeEventName = compName;
         document.getElementById('build-comp-name').value = compName;
         document.getElementById('build-factor').value = factor || getPreferredFactor();
-        document.getElementById('build-video').value = await firebaseApi.getEventVideo(compName);
+        let eventVideoUrl = '';
+        try {
+            eventVideoUrl = await firebaseApi.getEventVideo(compName);
+        } catch (videoError) {
+            console.error("Event video load failed:", videoError);
+            alert(`事件影片連結載入失敗，選手名單仍會繼續載入。\n${videoError.message || videoError}`);
+        }
+        document.getElementById('build-video').value = eventVideoUrl;
         
         document.getElementById('editor-status').classList.remove('hidden');
         document.getElementById('delete-btn').classList.remove('hidden');
