@@ -85,6 +85,10 @@
                     <label class="block text-xs font-bold text-slate-500 mb-1">Event Video URL</label>
                     <input type="url" id="build-video" class="input-field text-indigo-900 font-mono text-sm" placeholder="https://www.youtube.com/...">
                 </div>
+                <div class="mt-6">
+                    <label class="block text-xs font-bold text-slate-500 mb-1">Event Prompt Message</label>
+                    <textarea id="build-prompt" rows="4" class="input-field text-indigo-900 text-sm resize-y" placeholder="第一次選擇此賽事時要顯示的提示訊息"></textarea>
+                </div>
 
                 <div id="batch-generate-zone" class="mt-6 pt-6 border-t border-slate-100 grid grid-cols-12 gap-6 items-end">
                     <div class="col-span-8 text-sm font-bold text-slate-400">
@@ -383,6 +387,7 @@
         document.getElementById('build-comp-name').value = '';
         document.getElementById('build-factor').value = getPreferredFactor();
         document.getElementById('build-video').value = '';
+        document.getElementById('build-prompt').value = '';
         document.getElementById('skater-forms-container').innerHTML = '';
         document.getElementById('editor-status').classList.add('hidden');
         document.getElementById('delete-btn').classList.add('hidden');
@@ -403,6 +408,7 @@
         document.getElementById('build-comp-name').value = compName;
         document.getElementById('build-factor').value = factor || getPreferredFactor();
         let eventVideoUrl = '';
+        let eventPrompt = '';
         try {
             eventVideoUrl = await firebaseApi.getEventVideo(compName);
         } catch (videoError) {
@@ -410,6 +416,13 @@
             alert(`事件影片連結載入失敗，選手名單仍會繼續載入。\n${videoError.message || videoError}`);
         }
         document.getElementById('build-video').value = eventVideoUrl;
+        try {
+            eventPrompt = await firebaseApi.getEventPrompt(compName);
+        } catch (promptError) {
+            console.error("Event prompt load failed:", promptError);
+            alert(`賽事提示訊息載入失敗，選手名單仍會繼續載入。\n${promptError.message || promptError}`);
+        }
+        document.getElementById('build-prompt').value = eventPrompt;
         
         document.getElementById('editor-status').classList.remove('hidden');
         document.getElementById('delete-btn').classList.remove('hidden');
@@ -710,6 +723,7 @@
         const compName = document.getElementById('build-comp-name').value.trim();
         const factor = parseFloat(document.getElementById('build-factor').value);
         const videoUrl = document.getElementById('build-video').value.trim();
+        const promptMessage = document.getElementById('build-prompt').value.trim();
 
         if (!compName) return alert("Please enter the Event Name.");
         if (!Number.isFinite(factor) || factor <= 0) return alert("Please enter a valid PCS factor greater than 0.");
@@ -849,6 +863,7 @@
             updateGlobalEventSummary(compName, factor, rosterCount);
 
             await firebaseApi.setEventVideo(compName, videoUrl);
+            await firebaseApi.setEventPrompt(compName, promptMessage);
             await loadEventForEdit(compName, factor);
 
         } catch (error) {
