@@ -93,6 +93,41 @@ async function setEventVideo(eventName, videoUrl) {
   if (error) throw error;
 }
 
+async function getEventPrompt(eventName) {
+  const event = await supabase
+    .from('events')
+    .select('event_id')
+    .eq('event_name', eventName)
+    .maybeSingle();
+  if (event.error) throw event.error;
+  if (!event.data) return '';
+  const prompt = await supabase
+    .from('event_prompts')
+    .select('prompt_message')
+    .eq('event_id', event.data.event_id)
+    .maybeSingle();
+  if (prompt.error) throw prompt.error;
+  return prompt.data?.prompt_message || '';
+}
+
+async function setEventPrompt(eventName, promptMessage) {
+  const existingEvent = await supabase
+    .from('events')
+    .select('event_id')
+    .eq('event_name', eventName)
+    .maybeSingle();
+  if (existingEvent.error) throw existingEvent.error;
+  const event = existingEvent.data || await upsertEvent(eventName, 1.33);
+  const { error } = await supabase
+    .from('event_prompts')
+    .upsert({
+      event_id: event.event_id,
+      prompt_message: String(promptMessage || '').trim(),
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'event_id' });
+  if (error) throw error;
+}
+
 async function fetchAllRows(buildQuery) {
   const pageSize = 1000;
   const rows = [];
@@ -440,6 +475,12 @@ export const supabaseLegacy = {
   },
   async setEventVideo(eventName, videoUrl) {
     return setEventVideo(eventName, videoUrl);
+  },
+  async getEventPrompt(eventName) {
+    return getEventPrompt(eventName);
+  },
+  async setEventPrompt(eventName, promptMessage) {
+    return setEventPrompt(eventName, promptMessage);
   },
   async setDoc(target, payload) {
     return setDoc(target, payload);
